@@ -75,11 +75,25 @@ SUPPORTED_SUBTITLE_POSITIONS = {
 }
 
 SUBTITLE_ANIMATION_ALL_AT_ONCE = "all_at_once"
+SUBTITLE_ANIMATION_WORD_SEQUENCE = "word_sequence"
+SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP = "word_sequence_jump"
+SUBTITLE_ANIMATION_SINGLE_WORD = "single_word"
+SUBTITLE_ANIMATION_SINGLE_WORD_JUMP = "single_word_jump"
+
 SUBTITLE_ANIMATION_WORD_BY_WORD = "word_by_word"
 SUBTITLE_ANIMATION_WORD_JUMP = "word_jump"
 
+SUBTITLE_ANIMATION_STYLE_ALIASES = {
+    SUBTITLE_ANIMATION_WORD_BY_WORD: SUBTITLE_ANIMATION_WORD_SEQUENCE,
+    SUBTITLE_ANIMATION_WORD_JUMP: SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP,
+}
+
 SUPPORTED_SUBTITLE_ANIMATION_STYLES = {
     SUBTITLE_ANIMATION_ALL_AT_ONCE,
+    SUBTITLE_ANIMATION_WORD_SEQUENCE,
+    SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP,
+    SUBTITLE_ANIMATION_SINGLE_WORD,
+    SUBTITLE_ANIMATION_SINGLE_WORD_JUMP,
     SUBTITLE_ANIMATION_WORD_BY_WORD,
     SUBTITLE_ANIMATION_WORD_JUMP,
 }
@@ -105,7 +119,7 @@ class SubtitleStyle:
     outline_width: int = 4
     max_words_on_screen: int = 5
     position: str = SUBTITLE_POSITION_THREE_QUARTERS_BOTTOM
-    animation_style: str = SUBTITLE_ANIMATION_WORD_BY_WORD
+    animation_style: str = SUBTITLE_ANIMATION_WORD_SEQUENCE
     jump_scale_percent: int = 105
     play_res_x: int = 1080
     play_res_y: int = 1920
@@ -131,6 +145,10 @@ def validate_hex_color(value: str, field_name: str) -> None:
         raise ValueError(f"{field_name} must be a HEX color like #ffffff") from exc
 
 
+def normalize_animation_style(animation_style: str) -> str:
+    return SUBTITLE_ANIMATION_STYLE_ALIASES.get(animation_style, animation_style)
+
+
 def validate_subtitle_style(style: SubtitleStyle) -> None:
     if style.font_family not in SUPPORTED_SUBTITLE_FONT_FAMILIES:
         raise ValueError(f"Unsupported subtitle font family: {style.font_family}")
@@ -141,7 +159,7 @@ def validate_subtitle_style(style: SubtitleStyle) -> None:
     if style.position not in SUPPORTED_SUBTITLE_POSITIONS:
         raise ValueError(f"Unsupported subtitle position: {style.position}")
 
-    if style.animation_style not in SUPPORTED_SUBTITLE_ANIMATION_STYLES:
+    if normalize_animation_style(style.animation_style) not in SUPPORTED_SUBTITLE_ANIMATION_STYLES:
         raise ValueError(f"Unsupported subtitle animation style: {style.animation_style}")
 
     validate_hex_color(style.font_color, "font_color")
@@ -244,6 +262,62 @@ def prepare_words_for_video_timeline(
                 "segment_index": int(word.get("segment_index", 0)),
             }
         )
+
+    return prepared
+
+
+def prepare_words_for_video_ranges(
+    words: list[dict[str, Any]],
+    clip_ranges: list[dict[str, float]],
+) -> list[dict[str, Any]]:
+    prepared: list[dict[str, Any]] = []
+    sorted_words = sorted(words, key=lambda item: float(item["start"]))
+    cumulative_offset = 0.0
+
+    for clip_range in clip_ranges:
+        clip_start_seconds = float(clip_range["start_seconds"])
+        clip_end_seconds = float(clip_range["end_seconds"])
+
+        if clip_start_seconds < 0:
+            raise ValueError("clip range start_seconds must be >= 0")
+
+        if clip_end_seconds <= clip_start_seconds:
+            raise ValueError("clip range end_seconds must be greater than start_seconds")
+
+        for word in sorted_words:
+            source_start = float(word["start"])
+            source_end = float(word["end"])
+
+            if source_end <= clip_start_seconds:
+                continue
+
+            if source_start >= clip_end_seconds:
+                continue
+
+            shifted_start = (
+                max(source_start, clip_start_seconds)
+                - clip_start_seconds
+                + cumulative_offset
+            )
+            shifted_end = (
+                min(source_end, clip_end_seconds)
+                - clip_start_seconds
+                + cumulative_offset
+            )
+
+            if shifted_end <= shifted_start:
+                continue
+
+            prepared.append(
+                {
+                    "word": str(word["word"]).strip(),
+                    "start": max(0.0, shifted_start),
+                    "end": shifted_end,
+                    "segment_index": int(word.get("segment_index", 0)),
+                }
+            )
+
+        cumulative_offset += clip_end_seconds - clip_start_seconds
 
     return prepared
 
@@ -683,37 +757,107 @@ def build_word_by_word_events(
     return events
 
 
+def build_single_word_events(
+    words: list[dict[str, Any]],
+    style: SubtitleStyle,
+    with_jump: bool = False,
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    x, y = get_position_coordinates(style)
+    prepared_words = [
+        {
+            **word,
+            "display_text": apply_subtitle_text_style(str(word["word"]).strip(), style),
+        }
+        for word in sorted(words, key=lambda item: float(item["start"]))
+        if str(word.get("word") or "").strip()
+    ]
+
+    for index, word in enumerate(prepared_words):
+        word_start = float(word["start"])
+        word_end = float(word["end"]) + 0.12
+        next_word_start = (
+            float(prepared_words[index + 1]["start"])
+            if index + 1 < len(prepared_words)
+            else None
+        )
+
+        if next_word_start is not None and next_word_start > word_start:
+            word_end = min(word_end, next_word_start)
+
+        word_end = max(word_end, word_start + 0.04)
+
+        events.append(
+            {
+                "start": word_start,
+                "end": word_end,
+                "text": make_word_event_text(
+                    text=word["display_text"],
+                    x=x,
+                    y=y,
+                    with_jump=with_jump,
+                    jump_scale_percent=style.jump_scale_percent,
+                ),
+            }
+        )
+
+    return events
+
+
 def build_word_subtitle_events(
     words: list[dict[str, Any]],
     style: SubtitleStyle,
     clip_start_seconds: float = 0.0,
     clip_end_seconds: float | None = None,
+    clip_ranges: list[dict[str, float]] | None = None,
 ) -> list[dict[str, Any]]:
     validate_subtitle_style(style)
 
-    timeline_words = prepare_words_for_video_timeline(
-        words=words,
-        clip_start_seconds=clip_start_seconds,
-        clip_end_seconds=clip_end_seconds,
-    )
+    if clip_ranges:
+        timeline_words = prepare_words_for_video_ranges(
+            words=words,
+            clip_ranges=clip_ranges,
+        )
+    else:
+        timeline_words = prepare_words_for_video_timeline(
+            words=words,
+            clip_start_seconds=clip_start_seconds,
+            clip_end_seconds=clip_end_seconds,
+        )
 
     word_groups = group_words_for_subtitles(
         words=timeline_words,
         max_words_on_screen=style.max_words_on_screen,
     )
 
-    if style.animation_style == SUBTITLE_ANIMATION_ALL_AT_ONCE:
+    animation_style = normalize_animation_style(style.animation_style)
+
+    if animation_style == SUBTITLE_ANIMATION_ALL_AT_ONCE:
         return build_all_at_once_events(word_groups=word_groups, style=style)
 
-    if style.animation_style == SUBTITLE_ANIMATION_WORD_BY_WORD:
+    if animation_style == SUBTITLE_ANIMATION_WORD_SEQUENCE:
         return build_word_by_word_events(
             word_groups=word_groups,
             style=style,
             with_jump=False,
         )
 
-    return build_word_by_word_events(
-        word_groups=word_groups,
+    if animation_style == SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP:
+        return build_word_by_word_events(
+            word_groups=word_groups,
+            style=style,
+            with_jump=True,
+        )
+
+    if animation_style == SUBTITLE_ANIMATION_SINGLE_WORD:
+        return build_single_word_events(
+            words=timeline_words,
+            style=style,
+            with_jump=False,
+        )
+
+    return build_single_word_events(
+        words=timeline_words,
         style=style,
         with_jump=True,
     )
@@ -783,6 +927,7 @@ def write_ass_subtitles(
     style: SubtitleStyle,
     clip_start_seconds: float = 0.0,
     clip_end_seconds: float | None = None,
+    clip_ranges: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     ass_output_path = Path(ass_output_path)
     words = load_word_timestamps(words_json_path)
@@ -792,6 +937,7 @@ def write_ass_subtitles(
         style=style,
         clip_start_seconds=clip_start_seconds,
         clip_end_seconds=clip_end_seconds,
+        clip_ranges=clip_ranges,
     )
 
     ass_document = build_ass_document(events=events, style=style)
@@ -848,6 +994,7 @@ def render_subtitles_from_words_json(
     ffmpeg_bin_path: str = FFMPEG_BIN_PATH,
     clip_start_seconds: float = 0.0,
     clip_end_seconds: float | None = None,
+    clip_ranges: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     input_video_path = Path(input_video_path)
     output_video_path = Path(output_video_path)
@@ -862,6 +1009,7 @@ def render_subtitles_from_words_json(
         style=style,
         clip_start_seconds=clip_start_seconds,
         clip_end_seconds=clip_end_seconds,
+        clip_ranges=clip_ranges,
     )
 
     output_video_path.parent.mkdir(parents=True, exist_ok=True)

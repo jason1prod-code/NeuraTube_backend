@@ -159,11 +159,57 @@ body {
     gap: 16px;
 }
 
+.form-group-full {
+    grid-column: 1 / -1;
+}
+
+.profile-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+}
+
+.profile-actions {
+    display: flex;
+    gap: 8px;
+}
+
 .form-row {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-top: 16px;
+}
+
+.inline-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.inline-heading h3 {
+    margin: 0;
+    color: var(--muted-strong);
+    font-size: 16px;
+}
+
+.trim-ranges-block {
+    margin-top: 16px;
+}
+
+.trim-ranges {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.trim-range-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 42px;
+    align-items: end;
+    gap: 12px;
 }
 
 .form-group {
@@ -179,7 +225,8 @@ body {
 }
 
 .form-group input,
-.form-group select {
+.form-group select,
+.form-group textarea {
     width: 100%;
     min-height: 42px;
     padding: 10px 12px;
@@ -188,6 +235,12 @@ body {
     background: #10131a;
     color: var(--text);
     font-size: 15px;
+}
+
+.form-group textarea {
+    min-height: 120px;
+    resize: vertical;
+    line-height: 1.45;
 }
 
 .form-group input[type="color"] {
@@ -199,7 +252,8 @@ body {
 }
 
 .form-group input:focus,
-.form-group select:focus {
+.form-group select:focus,
+.form-group textarea:focus {
     outline: 2px solid rgba(105, 211, 145, 0.28);
     border-color: var(--accent-strong);
 }
@@ -210,7 +264,8 @@ body {
 }
 
 select:disabled,
-input:disabled {
+input:disabled,
+textarea:disabled {
     cursor: not-allowed;
 }
 
@@ -269,6 +324,28 @@ input:disabled {
     color: #07110b;
 }
 
+.upload-form button.secondary-button {
+    background: var(--panel-soft);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+}
+
+.upload-form button.icon-button {
+    width: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-soft);
+    color: var(--text);
+    font-size: 22px;
+    line-height: 1;
+}
+
+.upload-form button.danger-button {
+    color: var(--danger-text);
+}
+
 .upload-form button:hover,
 .download-button:hover {
     filter: brightness(1.04);
@@ -277,6 +354,10 @@ input:disabled {
 .upload-form button:disabled {
     cursor: wait;
     opacity: 0.7;
+}
+
+.upload-form button.icon-button:disabled {
+    cursor: not-allowed;
 }
 
 .download-button {
@@ -364,8 +445,14 @@ input:disabled {
 
     .cards,
     .form-grid,
-    .form-row {
+    .form-row,
+    .profile-controls,
+    .trim-range-row {
         grid-template-columns: 1fr;
+    }
+
+    .profile-actions {
+        justify-content: flex-start;
     }
 
     .form-section,

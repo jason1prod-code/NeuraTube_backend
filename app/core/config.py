@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     whisper_batch_size: int = 4
     whisper_language: str | None = None
 
+    ollama_base_url: str = "http://127.0.0.1:11434"
+
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE),
         env_file_encoding="utf-8",

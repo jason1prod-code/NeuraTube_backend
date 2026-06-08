@@ -5,7 +5,6 @@
     <div>
         <p class="eyebrow">Локальная сборка shorts</p>
         <h1>Создание shorts / клипа</h1>
-        <p>Загрузи исходник, выбери монтажные настройки и собери финальный файл.</p>
     </div>
 </div>
 
@@ -19,8 +18,33 @@
     <section class="form-section">
         <div class="section-heading">
             <div>
+                <h2>Профиль</h2>
+            </div>
+        </div>
+
+        <div class="profile-controls">
+            <div class="form-group">
+                <label for="settings_profile_id">Конфигурация</label>
+                <select id="settings_profile_id" name="settings_profile_id">
+                    {% for profile in upload_profiles %}
+                    <option value="{{ profile.id }}" {% if selected_profile_id == profile.id %}selected{% endif %}>
+                        {{ profile.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="profile-actions">
+                <button id="add_profile_button" class="icon-button" type="button" title="Создать профиль" aria-label="Создать профиль">+</button>
+                <button id="delete_profile_button" class="icon-button danger-button" type="button" title="Удалить профиль" aria-label="Удалить профиль">×</button>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="section-heading">
+            <div>
                 <h2>Источник</h2>
-                <p>Оригинал сохраняется в storage/uploads и используется для распознавания текста.</p>
             </div>
         </div>
 
@@ -34,7 +58,6 @@
         <div class="section-heading">
             <div>
                 <h2>Монтаж</h2>
-                <p>Сейчас ручной режим выполняет обрезку и форматирование через FFmpeg.</p>
             </div>
         </div>
 
@@ -48,7 +71,6 @@
                     <option value="llm" {% if upload_settings.processing_mode == "llm" %}selected{% endif %}>LLM-помощник</option>
                     {% endif %}
                 </select>
-                <small>LLM пока не запускает автономный монтаж.</small>
             </div>
 
             <div class="form-group" id="llm_model_group">
@@ -64,8 +86,63 @@
                     </option>
                     {% endfor %}
                 </select>
+            </div>
 
-                <small>Активно только в режиме LLM.</small>
+            <div class="form-group form-group-full" id="llm_system_prompt_group">
+                <label for="llm_system_prompt">Системный промпт</label>
+                <textarea
+                    id="llm_system_prompt"
+                    name="llm_system_prompt"
+                    rows="5"
+                    disabled
+                >{{ upload_settings.llm_system_prompt or "" }}</textarea>
+            </div>
+
+            <div class="form-group" id="llm_clip_duration_min_group">
+                <label for="llm_clip_duration_min_seconds">Длительность от, сек.</label>
+                <input
+                    type="number"
+                    id="llm_clip_duration_min_seconds"
+                    name="llm_clip_duration_min_seconds"
+                    min="1"
+                    step="0.001"
+                    value="{{ upload_settings.llm_clip_duration_min_seconds }}"
+                    disabled
+                >
+            </div>
+
+            <div class="form-group" id="llm_clip_duration_max_group">
+                <label for="llm_clip_duration_max_seconds">Длительность до, сек.</label>
+                <input
+                    type="number"
+                    id="llm_clip_duration_max_seconds"
+                    name="llm_clip_duration_max_seconds"
+                    min="1"
+                    step="0.001"
+                    value="{{ upload_settings.llm_clip_duration_max_seconds }}"
+                    disabled
+                >
+            </div>
+
+            <div class="form-group" id="llm_clip_count_enabled_group">
+                <label for="llm_clip_count_enabled">Количество фрагментов</label>
+                <select id="llm_clip_count_enabled" name="llm_clip_count_enabled" disabled>
+                    <option value="false" {% if not upload_settings.llm_clip_count_enabled %}selected{% endif %}>Не задавать</option>
+                    <option value="true" {% if upload_settings.llm_clip_count_enabled %}selected{% endif %}>Задать точно</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="llm_clip_count_group">
+                <label for="llm_clip_count">Фрагментов, шт.</label>
+                <input
+                    type="number"
+                    id="llm_clip_count"
+                    name="llm_clip_count"
+                    min="1"
+                    step="1"
+                    value="{{ upload_settings.llm_clip_count }}"
+                    disabled
+                >
             </div>
 
             <div class="form-group" id="trim_group">
@@ -75,8 +152,6 @@
                     <option value="no_trim" {% if upload_settings.trim_mode == "no_trim" %}selected{% endif %}>Без обрезки</option>
                     <option value="manual_range" {% if upload_settings.trim_mode == "manual_range" %}selected{% endif %}>Обрезать по таймингам</option>
                 </select>
-
-                <small>Если указать тайминги, субтитры будут смещены под обрезанный клип.</small>
             </div>
 
             <div class="form-group">
@@ -84,39 +159,24 @@
                 <select id="video_layout_preset" name="video_layout_preset" required>
                     <option value="vertical_crop_center" {% if upload_settings.video_layout_preset == "vertical_crop_center" %}selected{% endif %}>Shorts 9:16 — центр кадра</option>
                     <option value="vertical_blur_background" {% if upload_settings.video_layout_preset == "vertical_blur_background" %}selected{% endif %}>Shorts 9:16 — размытый фон</option>
+                    <option value="vertical_reaction_split" {% if upload_settings.video_layout_preset == "vertical_reaction_split" %}selected{% endif %}>Shorts 9:16 — реакция</option>
                     <option value="original_aspect" {% if upload_settings.video_layout_preset == "original_aspect" %}selected{% endif %}>Оригинальный формат</option>
                 </select>
             </div>
+
+            <div class="form-group form-group-full" id="reaction_video_group">
+                <label for="reaction_video_file">Видео реакции</label>
+                <input type="file" id="reaction_video_file" name="reaction_video_file" accept="video/*" disabled>
+            </div>
         </div>
 
-        <div class="form-row" id="trim_time_fields">
-            <div class="form-group">
-                <label for="trim_start_seconds">Начало, сек.</label>
-                <input
-                    type="number"
-                    id="trim_start_seconds"
-                    name="trim_start_seconds"
-                    min="0"
-                    step="0.001"
-                    placeholder="Например: 12.5"
-                    value="{{ upload_settings.trim_start_seconds or '' }}"
-                    disabled
-                >
+        <div id="trim_ranges_block" class="trim-ranges-block">
+            <div class="inline-heading">
+                <h3>Фрагменты</h3>
+                <button id="add_trim_range_button" class="icon-button" type="button" title="Добавить фрагмент" aria-label="Добавить фрагмент">+</button>
             </div>
 
-            <div class="form-group">
-                <label for="trim_end_seconds">Конец, сек.</label>
-                <input
-                    type="number"
-                    id="trim_end_seconds"
-                    name="trim_end_seconds"
-                    min="0"
-                    step="0.001"
-                    placeholder="Например: 48.2"
-                    value="{{ upload_settings.trim_end_seconds or '' }}"
-                    disabled
-                >
-            </div>
+            <div id="trim_ranges_container" class="trim-ranges"></div>
         </div>
     </section>
 
@@ -124,7 +184,6 @@
         <div class="section-heading">
             <div>
                 <h2>Субтитры</h2>
-                <p>При включении backend распознает полный исходник из storage/uploads и вшивает слова в финальное видео.</p>
             </div>
         </div>
 
@@ -134,7 +193,6 @@
                 <option value="off" {% if upload_settings.subtitle_mode == "off" %}selected{% endif %}>Не включать субтитры</option>
                 <option value="burn_in" {% if upload_settings.subtitle_mode == "burn_in" %}selected{% endif %}>Вшить субтитры в видео</option>
             </select>
-            <small>Включение субтитров заметно увеличивает время обработки из-за Whisper large-v3.</small>
         </div>
 
         <div id="subtitle_settings" class="subtitle-settings is-disabled">
@@ -201,7 +259,7 @@
                 <div class="form-group">
                     <label for="subtitle_position">Позиционирование</label>
                     <select data-subtitle-field id="subtitle_position" name="subtitle_position">
-                        <option value="center" {% if upload_settings.subtitle_position == "center" %}selected{% endif %}>Ровно по центру</option>
+                        <option value="center" {% if upload_settings.subtitle_position == "center" %}selected{% endif %}>По центру</option>
                         <option value="three_quarters_bottom" {% if upload_settings.subtitle_position == "three_quarters_bottom" %}selected{% endif %}>3/4 снизу</option>
                         <option value="three_quarters_top" {% if upload_settings.subtitle_position == "three_quarters_top" %}selected{% endif %}>3/4 сверху</option>
                         <option value="half_bottom" {% if upload_settings.subtitle_position == "half_bottom" %}selected{% endif %}>1/2 снизу</option>
@@ -212,9 +270,11 @@
                 <div class="form-group">
                     <label for="subtitle_animation_style">Стиль анимации</label>
                     <select data-subtitle-field id="subtitle_animation_style" name="subtitle_animation_style">
-                        <option value="all_at_once" {% if upload_settings.subtitle_animation_style == "all_at_once" %}selected{% endif %}>Весь текст разом</option>
-                        <option value="word_by_word" {% if upload_settings.subtitle_animation_style == "word_by_word" %}selected{% endif %}>По одному слову</option>
-                        <option value="word_jump" {% if upload_settings.subtitle_animation_style == "word_jump" %}selected{% endif %}>По одному слову, прыгающие слова</option>
+                        <option value="all_at_once" {% if upload_settings.subtitle_animation_style == "all_at_once" %}selected{% endif %}>Весь текст сразу</option>
+                        <option value="word_sequence" {% if upload_settings.subtitle_animation_style == "word_sequence" %}selected{% endif %}>Фраза по словам</option>
+                        <option value="word_sequence_jump" {% if upload_settings.subtitle_animation_style == "word_sequence_jump" %}selected{% endif %}>Фраза по словам, прыгающие слова</option>
+                        <option value="single_word" {% if upload_settings.subtitle_animation_style == "single_word" %}selected{% endif %}>По одному слову</option>
+                        <option value="single_word_jump" {% if upload_settings.subtitle_animation_style == "single_word_jump" %}selected{% endif %}>По одному слову, прыгающие слова</option>
                     </select>
                 </div>
 
@@ -230,7 +290,6 @@
                         step="1"
                         value="{{ upload_settings.subtitle_jump_scale_percent }}"
                     >
-                    <small>105% обычно достаточно. Чем больше значение, тем заметнее прыжок.</small>
                 </div>
             </div>
         </div>
@@ -239,14 +298,18 @@
     <section class="form-section form-section-actions">
         <div>
             <h2>Результат</h2>
-            <p>Финальный файл будет сохранен как storage/output/final.mp4.</p>
         </div>
 
         <div class="actions">
             <button id="start_button" type="submit">Начать обработку</button>
+            <button id="transcribe_button" type="button" class="secondary-button">Транскрипция</button>
 
             <a id="download_button" class="download-button is-disabled" href="#" aria-disabled="true">
-                Скачать результат
+                Скачать архив
+            </a>
+
+            <a id="transcript_download_button" class="download-button is-disabled" href="#" aria-disabled="true">
+                Скачать транскрипцию
             </a>
         </div>
     </section>
@@ -255,28 +318,46 @@
 <div id="processing_status" class="processing-status is-hidden">
     <div class="spinner"></div>
     <div>
-        <strong id="processing_status_title">Обработка видео...</strong>
-        <p id="processing_status_text">FFmpeg работает. Для длинного видео это может занять время.</p>
+        <strong id="processing_status_title">Обработка...</strong>
+        <p id="processing_status_text">Задача выполняется.</p>
     </div>
 </div>
 
 <div id="result_message" class="result-message is-hidden"></div>
 
 <div id="page_data" data-has-chat-models="{{ '1' if has_chat_models else '0' }}"></div>
+<script id="upload_profiles_data" type="application/json">{{ upload_profiles | tojson }}</script>
+<script id="selected_profile_data" type="application/json">{{ selected_profile_id | tojson }}</script>
 
 <script>
     const pageData = document.getElementById("page_data");
     const hasChatModels = pageData.dataset.hasChatModels === "1";
+    let uploadProfiles = JSON.parse(document.getElementById("upload_profiles_data").textContent || "[]");
+    let selectedProfileId = JSON.parse(document.getElementById("selected_profile_data").textContent || "null");
+
+    const profileSelect = document.getElementById("settings_profile_id");
+    const addProfileButton = document.getElementById("add_profile_button");
+    const deleteProfileButton = document.getElementById("delete_profile_button");
 
     const modeSelect = document.getElementById("processing_mode");
     const llmModelSelect = document.getElementById("llm_model_name");
     const llmModelGroup = document.getElementById("llm_model_group");
+    const llmSystemPromptInput = document.getElementById("llm_system_prompt");
+    const llmSystemPromptGroup = document.getElementById("llm_system_prompt_group");
+    const llmClipDurationMinInput = document.getElementById("llm_clip_duration_min_seconds");
+    const llmClipDurationMaxInput = document.getElementById("llm_clip_duration_max_seconds");
+    const llmClipDurationMinGroup = document.getElementById("llm_clip_duration_min_group");
+    const llmClipDurationMaxGroup = document.getElementById("llm_clip_duration_max_group");
+    const llmClipCountEnabledSelect = document.getElementById("llm_clip_count_enabled");
+    const llmClipCountInput = document.getElementById("llm_clip_count");
+    const llmClipCountEnabledGroup = document.getElementById("llm_clip_count_enabled_group");
+    const llmClipCountGroup = document.getElementById("llm_clip_count_group");
 
     const trimGroup = document.getElementById("trim_group");
     const trimModeSelect = document.getElementById("trim_mode");
-    const trimTimeFields = document.getElementById("trim_time_fields");
-    const trimStartInput = document.getElementById("trim_start_seconds");
-    const trimEndInput = document.getElementById("trim_end_seconds");
+    const trimRangesBlock = document.getElementById("trim_ranges_block");
+    const trimRangesContainer = document.getElementById("trim_ranges_container");
+    const addTrimRangeButton = document.getElementById("add_trim_range_button");
 
     const subtitleModeSelect = document.getElementById("subtitle_mode");
     const subtitleSettings = document.getElementById("subtitle_settings");
@@ -290,23 +371,306 @@
     const subtitleJumpFields = document.querySelectorAll("[data-subtitle-jump-field]");
 
     const form = document.getElementById("pipeline_form");
+    const sourceVideoInput = document.getElementById("source_video_file");
+    const videoLayoutSelect = document.getElementById("video_layout_preset");
+    const reactionVideoGroup = document.getElementById("reaction_video_group");
+    const reactionVideoInput = document.getElementById("reaction_video_file");
     const startButton = document.getElementById("start_button");
+    const transcribeButton = document.getElementById("transcribe_button");
     const downloadButton = document.getElementById("download_button");
+    const transcriptDownloadButton = document.getElementById("transcript_download_button");
 
     const processingStatus = document.getElementById("processing_status");
     const processingStatusTitle = document.getElementById("processing_status_title");
     const processingStatusText = document.getElementById("processing_status_text");
     const resultMessage = document.getElementById("result_message");
 
+    const pollTimers = new Map();
+    const activeJobStorageKeys = {
+        pipeline: "neuratube_active_pipeline_job_id",
+        transcript: "neuratube_active_transcript_job_id"
+    };
+    const pendingSubmissions = new Set();
+
+    function getActiveJobStorageKey(kind) {
+        return activeJobStorageKeys[kind] || null;
+    }
+
+    function getStoredActiveJobId(kind) {
+        const storageKey = getActiveJobStorageKey(kind);
+
+        if (!storageKey) {
+            return null;
+        }
+
+        try {
+            return window.localStorage.getItem(storageKey);
+        } catch {
+            return null;
+        }
+    }
+
+    function storeActiveJobId(kind, jobId) {
+        const storageKey = getActiveJobStorageKey(kind);
+
+        if (!storageKey || !jobId) {
+            return;
+        }
+
+        try {
+            window.localStorage.setItem(storageKey, jobId);
+        } catch {
+        }
+    }
+
+    function clearStoredActiveJobId(kind, jobId) {
+        const storageKey = getActiveJobStorageKey(kind);
+
+        if (!storageKey) {
+            return;
+        }
+
+        try {
+            const storedJobId = window.localStorage.getItem(storageKey);
+
+            if (!jobId || storedJobId === jobId) {
+                window.localStorage.removeItem(storageKey);
+            }
+        } catch {
+        }
+    }
+
+    function setSubmissionPending(kind, isPending) {
+        if (isPending) {
+            pendingSubmissions.add(kind);
+            return;
+        }
+
+        pendingSubmissions.delete(kind);
+    }
+
+    function hasActiveWork() {
+        return pendingSubmissions.size > 0 || pollTimers.size > 0;
+    }
+
+    window.addEventListener("beforeunload", function (event) {
+        if (!hasActiveWork()) {
+            return;
+        }
+
+        event.preventDefault();
+        event.returnValue = "";
+    });
+
+    function getSelectedProfile() {
+        return uploadProfiles.find(function (profile) {
+            return profile.id === selectedProfileId;
+        }) || uploadProfiles[0] || null;
+    }
+
+    function setFieldValue(id, value) {
+        const field = document.getElementById(id);
+
+        if (!field || value === undefined || value === null) {
+            return;
+        }
+
+        field.value = String(value);
+    }
+
+    function setBooleanSelectValue(id, value) {
+        setFieldValue(id, value ? "true" : "false");
+    }
+
+    function renderProfiles() {
+        profileSelect.innerHTML = "";
+
+        uploadProfiles.forEach(function (profile) {
+            const option = document.createElement("option");
+            option.value = profile.id;
+            option.textContent = profile.name;
+            option.selected = profile.id === selectedProfileId;
+            profileSelect.appendChild(option);
+        });
+
+        deleteProfileButton.disabled = uploadProfiles.length <= 1;
+    }
+
+    function createTrimRangeRow(trimRange) {
+        const row = document.createElement("div");
+        row.className = "trim-range-row";
+
+        const startGroup = document.createElement("div");
+        startGroup.className = "form-group";
+
+        const startLabel = document.createElement("label");
+        startLabel.textContent = "Начало, сек.";
+
+        const startInput = document.createElement("input");
+        startInput.type = "number";
+        startInput.name = "trim_start_seconds";
+        startInput.min = "0";
+        startInput.step = "0.001";
+        startInput.placeholder = "12.5";
+        startInput.value = trimRange && trimRange.start_seconds !== null && trimRange.start_seconds !== undefined ? trimRange.start_seconds : "";
+
+        startGroup.appendChild(startLabel);
+        startGroup.appendChild(startInput);
+
+        const endGroup = document.createElement("div");
+        endGroup.className = "form-group";
+
+        const endLabel = document.createElement("label");
+        endLabel.textContent = "Конец, сек.";
+
+        const endInput = document.createElement("input");
+        endInput.type = "number";
+        endInput.name = "trim_end_seconds";
+        endInput.min = "0";
+        endInput.step = "0.001";
+        endInput.placeholder = "48.2";
+        endInput.value = trimRange && trimRange.end_seconds !== null && trimRange.end_seconds !== undefined ? trimRange.end_seconds : "";
+
+        endGroup.appendChild(endLabel);
+        endGroup.appendChild(endInput);
+
+        const removeButton = document.createElement("button");
+        removeButton.className = "icon-button danger-button trim-remove-button";
+        removeButton.type = "button";
+        removeButton.textContent = "×";
+        removeButton.title = "Удалить фрагмент";
+        removeButton.setAttribute("aria-label", "Удалить фрагмент");
+        removeButton.addEventListener("click", function () {
+            row.remove();
+
+            if (!trimRangesContainer.children.length) {
+                addTrimRange();
+            }
+
+            syncModeFields();
+        });
+
+        row.appendChild(startGroup);
+        row.appendChild(endGroup);
+        row.appendChild(removeButton);
+
+        return row;
+    }
+
+    function renderTrimRanges(trimRanges) {
+        trimRangesContainer.innerHTML = "";
+
+        const ranges = Array.isArray(trimRanges) && trimRanges.length ? trimRanges : [{}];
+
+        ranges.forEach(function (trimRange) {
+            trimRangesContainer.appendChild(createTrimRangeRow(trimRange));
+        });
+
+        syncModeFields();
+    }
+
+    function addTrimRange() {
+        trimRangesContainer.appendChild(createTrimRangeRow({}));
+        syncModeFields();
+    }
+
+    function collectTrimRangesFromForm() {
+        return Array.from(trimRangesContainer.querySelectorAll(".trim-range-row")).map(function (row) {
+            return {
+                start_seconds: row.querySelector("[name='trim_start_seconds']").value || null,
+                end_seconds: row.querySelector("[name='trim_end_seconds']").value || null
+            };
+        });
+    }
+
+    function collectSettingsFromForm() {
+        const trimRanges = trimModeSelect.value === "manual_range" ? collectTrimRangesFromForm() : [];
+        const firstRange = trimRanges[0] || null;
+
+        return {
+            processing_mode: modeSelect.value,
+            llm_model_name: modeSelect.value === "llm" ? llmModelSelect.value : null,
+            llm_system_prompt: modeSelect.value === "llm" ? llmSystemPromptInput.value : "",
+            llm_clip_duration_min_seconds: Number(llmClipDurationMinInput.value || 20),
+            llm_clip_duration_max_seconds: Number(llmClipDurationMaxInput.value || 60),
+            llm_clip_count_enabled: llmClipCountEnabledSelect.value === "true",
+            llm_clip_count: Number(llmClipCountInput.value || 3),
+            trim_mode: trimModeSelect.value,
+            trim_start_seconds: firstRange ? firstRange.start_seconds : null,
+            trim_end_seconds: firstRange ? firstRange.end_seconds : null,
+            trim_ranges: trimRanges,
+            video_layout_preset: videoLayoutSelect.value,
+            subtitle_mode: subtitleModeSelect.value,
+            subtitle_font_family: document.getElementById("subtitle_font_family").value,
+            subtitle_font_style: document.getElementById("subtitle_font_style").value,
+            subtitle_font_color: document.getElementById("subtitle_font_color").value,
+            subtitle_outline_enabled: subtitleOutlineSelect.value === "true",
+            subtitle_outline_color: document.getElementById("subtitle_outline_color").value,
+            subtitle_outline_width: Number(document.getElementById("subtitle_outline_width").value || 0),
+            subtitle_font_size: Number(document.getElementById("subtitle_font_size").value || 64),
+            subtitle_max_words_on_screen: Number(document.getElementById("subtitle_max_words_on_screen").value || 5),
+            subtitle_position: document.getElementById("subtitle_position").value,
+            subtitle_animation_style: subtitleAnimationSelect.value,
+            subtitle_jump_scale_percent: Number(document.getElementById("subtitle_jump_scale_percent").value || 105)
+        };
+    }
+
+    function applySettings(settings) {
+        if (!settings) {
+            return;
+        }
+
+        setFieldValue("processing_mode", settings.processing_mode);
+        setFieldValue("llm_model_name", settings.llm_model_name);
+        setFieldValue("llm_system_prompt", settings.llm_system_prompt);
+        setFieldValue("llm_clip_duration_min_seconds", settings.llm_clip_duration_min_seconds);
+        setFieldValue("llm_clip_duration_max_seconds", settings.llm_clip_duration_max_seconds);
+        setFieldValue("llm_clip_count_enabled", settings.llm_clip_count_enabled ? "true" : "false");
+        setFieldValue("llm_clip_count", settings.llm_clip_count);
+        setFieldValue("trim_mode", settings.trim_mode);
+        setFieldValue("video_layout_preset", settings.video_layout_preset);
+        setFieldValue("subtitle_mode", settings.subtitle_mode);
+        setFieldValue("subtitle_font_family", settings.subtitle_font_family);
+        setFieldValue("subtitle_font_style", settings.subtitle_font_style);
+        setFieldValue("subtitle_font_color", settings.subtitle_font_color);
+        setBooleanSelectValue("subtitle_outline_enabled", settings.subtitle_outline_enabled);
+        setFieldValue("subtitle_outline_color", settings.subtitle_outline_color);
+        setFieldValue("subtitle_outline_width", settings.subtitle_outline_width);
+        setFieldValue("subtitle_font_size", settings.subtitle_font_size);
+        setFieldValue("subtitle_max_words_on_screen", settings.subtitle_max_words_on_screen);
+        setFieldValue("subtitle_position", settings.subtitle_position);
+        setFieldValue("subtitle_animation_style", settings.subtitle_animation_style);
+        setFieldValue("subtitle_jump_scale_percent", settings.subtitle_jump_scale_percent);
+
+        renderTrimRanges(settings.trim_ranges || []);
+        syncModeFields();
+        syncVideoLayoutFields();
+        syncSubtitleFields();
+    }
+
     function syncModeFields() {
         const isLlm = modeSelect.value === "llm";
         const isManual = modeSelect.value === "manual";
         const isManualTrim = isManual && trimModeSelect.value === "manual_range";
+        const exactClipCountEnabled = isLlm && llmClipCountEnabledSelect.value === "true";
 
         llmModelSelect.disabled = !isLlm || !hasChatModels;
         llmModelSelect.required = isLlm && hasChatModels;
-
         llmModelGroup.classList.toggle("is-disabled", !isLlm);
+        llmSystemPromptInput.disabled = !isLlm;
+        llmSystemPromptInput.required = isLlm;
+        llmClipDurationMinInput.disabled = !isLlm;
+        llmClipDurationMaxInput.disabled = !isLlm;
+        llmClipDurationMinInput.required = isLlm;
+        llmClipDurationMaxInput.required = isLlm;
+        llmClipCountEnabledSelect.disabled = !isLlm;
+        llmClipCountInput.disabled = !exactClipCountEnabled;
+        llmClipCountInput.required = exactClipCountEnabled;
+        llmSystemPromptGroup.classList.toggle("is-disabled", !isLlm);
+        llmClipDurationMinGroup.classList.toggle("is-disabled", !isLlm);
+        llmClipDurationMaxGroup.classList.toggle("is-disabled", !isLlm);
+        llmClipCountEnabledGroup.classList.toggle("is-disabled", !isLlm);
+        llmClipCountGroup.classList.toggle("is-disabled", !exactClipCountEnabled);
 
         trimModeSelect.disabled = !isManual;
         trimGroup.classList.toggle("is-disabled", !isManual);
@@ -315,24 +679,35 @@
             trimModeSelect.value = "no_trim";
         }
 
-        trimStartInput.disabled = !isManualTrim;
-        trimEndInput.disabled = !isManualTrim;
+        trimRangesBlock.classList.toggle("is-disabled", !isManualTrim);
+        addTrimRangeButton.disabled = !isManualTrim;
 
-        trimStartInput.required = isManualTrim;
-        trimEndInput.required = isManualTrim;
+        trimRangesContainer.querySelectorAll("input").forEach(function (field) {
+            field.disabled = !isManualTrim;
+            field.required = isManualTrim;
+        });
 
-        if (!isManualTrim) {
-            trimStartInput.value = "";
-            trimEndInput.value = "";
-        }
+        trimRangesContainer.querySelectorAll("button").forEach(function (button) {
+            button.disabled = !isManualTrim || trimRangesContainer.children.length <= 1;
+        });
+    }
 
-        trimTimeFields.classList.toggle("is-disabled", !isManualTrim);
+    function syncVideoLayoutFields() {
+        const reactionLayoutEnabled = videoLayoutSelect.value === "vertical_reaction_split";
+
+        reactionVideoInput.disabled = !reactionLayoutEnabled;
+        reactionVideoInput.required = reactionLayoutEnabled;
+        reactionVideoGroup.classList.toggle("is-disabled", !reactionLayoutEnabled);
+    }
+
+    function animationUsesJump() {
+        return ["word_sequence_jump", "single_word_jump", "word_jump"].includes(subtitleAnimationSelect.value);
     }
 
     function syncSubtitleFields() {
         const subtitlesEnabled = subtitleModeSelect.value === "burn_in";
         const outlineEnabled = subtitleOutlineSelect.value === "true";
-        const jumpEnabled = subtitleAnimationSelect.value === "word_jump";
+        const jumpEnabled = animationUsesJump();
 
         subtitleSettings.classList.toggle("is-disabled", !subtitlesEnabled);
 
@@ -353,58 +728,75 @@
         subtitleJumpScaleGroup.classList.toggle("is-disabled", !subtitlesEnabled || !jumpEnabled);
     }
 
-    function setProcessingState() {
-        const subtitlesEnabled = subtitleModeSelect.value === "burn_in";
-
-        startButton.disabled = true;
-        startButton.textContent = "Обрабатываю...";
-
-        downloadButton.classList.add("is-disabled");
-        downloadButton.href = "#";
-        downloadButton.setAttribute("aria-disabled", "true");
-
+    function resetResultMessage() {
         resultMessage.classList.add("is-hidden");
         resultMessage.classList.remove("is-success", "is-error");
         resultMessage.textContent = "";
-
-        processingStatus.classList.remove("is-hidden");
-        processingStatus.classList.remove("is-success", "is-error");
-
-        if (subtitlesEnabled) {
-            processingStatusTitle.textContent = "Распознаю текст и вшиваю субтитры...";
-            processingStatusText.textContent = "Сначала Whisper обработает исходник, затем FFmpeg соберет финальный файл.";
-        } else {
-            processingStatusTitle.textContent = "Обработка видео...";
-            processingStatusText.textContent = "FFmpeg работает. Страница не зависла, просто дождись завершения.";
-        }
     }
 
-    function setSuccessState(result) {
+    function disableDownload(link) {
+        link.classList.add("is-disabled");
+        link.href = "#";
+        link.setAttribute("aria-disabled", "true");
+    }
+
+    function enableDownload(link, href) {
+        link.href = href;
+        link.classList.remove("is-disabled");
+        link.removeAttribute("aria-disabled");
+    }
+
+    function setBusyState(kind, message) {
+        startButton.disabled = kind === "pipeline";
+        transcribeButton.disabled = kind === "transcript";
+
+        if (kind === "pipeline") {
+            startButton.textContent = "Обрабатываю...";
+            disableDownload(downloadButton);
+        } else {
+            transcribeButton.textContent = "Распознаю...";
+            disableDownload(transcriptDownloadButton);
+        }
+
+        resetResultMessage();
+        processingStatus.classList.remove("is-hidden");
+        processingStatus.classList.remove("is-success", "is-error");
+        processingStatusTitle.textContent = kind === "pipeline" ? "Обработка видео..." : "Транскрипция...";
+        processingStatusText.textContent = message || "Задача выполняется.";
+    }
+
+    function setIdleButtons() {
         startButton.disabled = false;
         startButton.textContent = "Начать обработку";
+        transcribeButton.disabled = false;
+        transcribeButton.textContent = "Транскрипция";
+    }
 
+    function setPipelineSuccess(job) {
+        setIdleButtons();
         processingStatus.classList.add("is-hidden");
+        enableDownload(downloadButton, job.download_url || `/api/videos/download?job_id=${job.id}`);
 
-        downloadButton.href = result.download_url || "/api/videos/download";
-        downloadButton.classList.remove("is-disabled");
-        downloadButton.removeAttribute("aria-disabled");
+        resultMessage.textContent = "Готово. Архив с финальными видео можно скачать.";
+        resultMessage.classList.remove("is-hidden", "is-error");
+        resultMessage.classList.add("is-success");
+    }
 
-        resultMessage.textContent = "Готово. Финальный файл можно скачать.";
+    function setTranscriptSuccess(job) {
+        setIdleButtons();
+        processingStatus.classList.add("is-hidden");
+        enableDownload(transcriptDownloadButton, job.transcript_download_url || `/api/videos/transcripts/download?job_id=${job.id}`);
+
+        resultMessage.textContent = "Транскрипция готова.";
         resultMessage.classList.remove("is-hidden", "is-error");
         resultMessage.classList.add("is-success");
     }
 
     function setErrorState(message) {
-        startButton.disabled = false;
-        startButton.textContent = "Начать обработку";
-
+        setIdleButtons();
         processingStatus.classList.add("is-hidden");
 
-        downloadButton.classList.add("is-disabled");
-        downloadButton.href = "#";
-        downloadButton.setAttribute("aria-disabled", "true");
-
-        resultMessage.textContent = message;
+        resultMessage.textContent = message || "Неизвестная ошибка.";
         resultMessage.classList.remove("is-hidden", "is-success");
         resultMessage.classList.add("is-error");
     }
@@ -428,35 +820,256 @@
         return formData;
     }
 
+    async function readJsonResponse(response) {
+        try {
+            return await response.json();
+        } catch {
+            return null;
+        }
+    }
+
+    function stopPolling(jobId) {
+        if (!pollTimers.has(jobId)) {
+            return;
+        }
+
+        window.clearTimeout(pollTimers.get(jobId));
+        pollTimers.delete(jobId);
+    }
+
+    async function pollJob(jobId, kind) {
+        stopPolling(jobId);
+        storeActiveJobId(kind, jobId);
+
+        async function tick() {
+            try {
+                const response = await fetch(`/api/videos/jobs/${jobId}`);
+                const result = await readJsonResponse(response);
+
+                if (!response.ok || !result || !result.job) {
+                    throw new Error(result && result.detail ? result.detail : "Не удалось получить статус задачи.");
+                }
+
+                const job = result.job;
+
+                if (job.status === "pending" || job.status === "running") {
+                    storeActiveJobId(kind, job.id);
+                    setBusyState(kind, job.message);
+                    pollTimers.set(jobId, window.setTimeout(tick, 2500));
+                    return;
+                }
+
+                stopPolling(jobId);
+                clearStoredActiveJobId(kind, job.id);
+
+                if (job.status === "succeeded") {
+                    if (kind === "pipeline") {
+                        setPipelineSuccess(job);
+                    } else {
+                        setTranscriptSuccess(job);
+                    }
+                    return;
+                }
+
+                setErrorState(job.error || job.message || "Задача завершилась с ошибкой.");
+            } catch (error) {
+                stopPolling(jobId);
+                setErrorState(error.message || "Не удалось получить статус задачи.");
+            }
+        }
+
+        await tick();
+    }
+
+    async function resumeLatestJob(kind) {
+        const response = await fetch(`/api/videos/jobs/latest?kind=${kind}`);
+        const result = await readJsonResponse(response);
+
+        if (!response.ok || !result || !result.job) {
+            return;
+        }
+
+        const job = result.job;
+
+        if (job.status === "pending" || job.status === "running") {
+            storeActiveJobId(kind, job.id);
+            await pollJob(job.id, kind);
+            return;
+        }
+
+        if (job.status === "succeeded") {
+            if (kind === "pipeline") {
+                enableDownload(downloadButton, job.download_url || `/api/videos/download?job_id=${job.id}`);
+            } else {
+                enableDownload(transcriptDownloadButton, job.transcript_download_url || `/api/videos/transcripts/download?job_id=${job.id}`);
+            }
+        }
+    }
+
+    async function resumeActiveOrLatestJob(kind) {
+        const activeJobId = getStoredActiveJobId(kind);
+
+        if (activeJobId) {
+            await pollJob(activeJobId, kind);
+
+            if (getStoredActiveJobId(kind) === activeJobId || pollTimers.has(activeJobId)) {
+                return;
+            }
+        }
+
+        await resumeLatestJob(kind);
+    }
+
+    async function postProfileSelection(profileId) {
+        await fetch("/api/videos/settings/profiles/select", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                profile_id: profileId
+            })
+        });
+    }
+
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
 
-        setProcessingState();
+        if (!form.reportValidity()) {
+            return;
+        }
+
+        setBusyState("pipeline", "Обработка поставится в очередь.");
+
+        setSubmissionPending("pipeline", true);
 
         try {
-            const formData = buildFormDataIncludingDisabledFields();
-
             const response = await fetch(form.action, {
+                method: "POST",
+                body: buildFormDataIncludingDisabledFields()
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                throw new Error(result && result.detail ? result.detail : "Ошибка обработки видео.");
+            }
+
+            if (result && result.job_id) {
+                storeActiveJobId("pipeline", result.job_id);
+                await pollJob(result.job_id, "pipeline");
+            }
+        } catch (error) {
+            setErrorState(error.message || "Неизвестная ошибка обработки.");
+        } finally {
+            setSubmissionPending("pipeline", false);
+        }
+    });
+
+    transcribeButton.addEventListener("click", async function () {
+        if (!sourceVideoInput.reportValidity()) {
+            return;
+        }
+
+        setBusyState("transcript", "Транскрипция поставится в очередь.");
+
+        setSubmissionPending("transcript", true);
+
+        try {
+            const formData = new FormData();
+            formData.append("source_video_file", sourceVideoInput.files[0]);
+
+            const response = await fetch("/api/videos/transcribe", {
                 method: "POST",
                 body: formData
             });
-
-            let result = null;
-
-            try {
-                result = await response.json();
-            } catch {
-                result = null;
-            }
+            const result = await readJsonResponse(response);
 
             if (!response.ok) {
-                const detail = result && result.detail ? result.detail : "Ошибка обработки видео.";
-                throw new Error(detail);
+                throw new Error(result && result.detail ? result.detail : "Ошибка транскрипции.");
             }
 
-            setSuccessState(result);
+            if (result && result.job_id) {
+                storeActiveJobId("transcript", result.job_id);
+                await pollJob(result.job_id, "transcript");
+            }
         } catch (error) {
-            setErrorState(error.message || "Неизвестная ошибка обработки.");
+            setErrorState(error.message || "Неизвестная ошибка транскрипции.");
+        } finally {
+            setSubmissionPending("transcript", false);
+        }
+    });
+
+    profileSelect.addEventListener("change", async function () {
+        selectedProfileId = profileSelect.value;
+        const profile = getSelectedProfile();
+        applySettings(profile ? profile.settings : null);
+
+        try {
+            await postProfileSelection(selectedProfileId);
+        } catch {
+        }
+    });
+
+    addProfileButton.addEventListener("click", async function () {
+        const profileName = window.prompt("Имя профиля");
+
+        if (!profileName || !profileName.trim()) {
+            return;
+        }
+
+        try {
+            const response = await fetch("/api/videos/settings/profiles", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    name: profileName.trim(),
+                    settings: collectSettingsFromForm()
+                })
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                throw new Error(result && result.detail ? result.detail : "Не удалось создать профиль.");
+            }
+
+            uploadProfiles = result.profiles_state.profiles;
+            selectedProfileId = result.profiles_state.selected_profile_id;
+            renderProfiles();
+            applySettings(getSelectedProfile().settings);
+        } catch (error) {
+            setErrorState(error.message || "Не удалось создать профиль.");
+        }
+    });
+
+    deleteProfileButton.addEventListener("click", async function () {
+        const profile = getSelectedProfile();
+
+        if (!profile || uploadProfiles.length <= 1) {
+            return;
+        }
+
+        if (!window.confirm(`Удалить профиль "${profile.name}"?`)) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/videos/settings/profiles/${profile.id}`, {
+                method: "DELETE"
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                throw new Error(result && result.detail ? result.detail : "Не удалось удалить профиль.");
+            }
+
+            uploadProfiles = result.profiles_state.profiles;
+            selectedProfileId = result.profiles_state.selected_profile_id;
+            renderProfiles();
+            applySettings(getSelectedProfile().settings);
+        } catch (error) {
+            setErrorState(error.message || "Не удалось удалить профиль.");
         }
     });
 
@@ -466,13 +1079,25 @@
         }
     });
 
+    transcriptDownloadButton.addEventListener("click", function (event) {
+        if (transcriptDownloadButton.classList.contains("is-disabled")) {
+            event.preventDefault();
+        }
+    });
+
+    addTrimRangeButton.addEventListener("click", addTrimRange);
     modeSelect.addEventListener("change", syncModeFields);
+    llmClipCountEnabledSelect.addEventListener("change", syncModeFields);
     trimModeSelect.addEventListener("change", syncModeFields);
+    videoLayoutSelect.addEventListener("change", syncVideoLayoutFields);
     subtitleModeSelect.addEventListener("change", syncSubtitleFields);
     subtitleOutlineSelect.addEventListener("change", syncSubtitleFields);
     subtitleAnimationSelect.addEventListener("change", syncSubtitleFields);
 
-    syncModeFields();
-    syncSubtitleFields();
+    renderProfiles();
+    applySettings(getSelectedProfile() ? getSelectedProfile().settings : null);
+    syncVideoLayoutFields();
+    resumeActiveOrLatestJob("pipeline");
+    resumeActiveOrLatestJob("transcript");
 </script>
 {% endblock %}

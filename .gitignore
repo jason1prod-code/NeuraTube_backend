@@ -39,5 +39,6 @@ storage/temp/*
 !storage/uploads/.gitkeep
 !storage/output/.gitkeep
 !storage/temp/.gitkeep
+storage/settings/video_jobs.json
 
 .pytest_cache/

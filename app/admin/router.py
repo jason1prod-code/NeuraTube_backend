@@ -3,7 +3,10 @@ from fastapi.templating import Jinja2Templates
 
 from app.core.paths import BACKEND_DIR
 from app.db.repositories.llm_models_repo import list_available_chat_models
-from app.services.upload_form_state import load_upload_settings
+from app.services.upload_form_state import (
+    get_selected_profile,
+    load_upload_profiles_state,
+)
 
 
 templates = Jinja2Templates(directory=str(BACKEND_DIR / "app" / "templates"))
@@ -25,7 +28,8 @@ def admin_index(request: Request):
 @router.get("/upload")
 def upload_page(request: Request):
     chat_models = list_available_chat_models()
-    upload_settings = load_upload_settings()
+    upload_profiles_state = load_upload_profiles_state()
+    upload_settings = get_selected_profile(upload_profiles_state)["settings"]
 
     return templates.TemplateResponse(
         request=request,
@@ -34,6 +38,8 @@ def upload_page(request: Request):
             "page_title": "Create shorts",
             "chat_models": chat_models,
             "has_chat_models": len(chat_models) > 0,
+            "upload_profiles": upload_profiles_state["profiles"],
+            "selected_profile_id": upload_profiles_state["selected_profile_id"],
             "upload_settings": upload_settings,
         },
     )
