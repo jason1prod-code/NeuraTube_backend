@@ -1,0 +1,478 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">Локальная сборка shorts</p>
+        <h1>Создание shorts / клипа</h1>
+        <p>Загрузи исходник, выбери монтажные настройки и собери финальный файл.</p>
+    </div>
+</div>
+
+{% if not has_chat_models %}
+<div class="notice">
+    В базе нет доступных chat-моделей. Режим LLM временно недоступен.
+</div>
+{% endif %}
+
+<form id="pipeline_form" action="/api/videos/start" method="post" enctype="multipart/form-data" class="upload-form">
+    <section class="form-section">
+        <div class="section-heading">
+            <div>
+                <h2>Источник</h2>
+                <p>Оригинал сохраняется в storage/uploads и используется для распознавания текста.</p>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="source_video_file">Исходное видео</label>
+            <input type="file" id="source_video_file" name="source_video_file" accept="video/*" required>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="section-heading">
+            <div>
+                <h2>Монтаж</h2>
+                <p>Сейчас ручной режим выполняет обрезку и форматирование через FFmpeg.</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="form-group">
+                <label for="processing_mode">Режим обработки</label>
+                <select id="processing_mode" name="processing_mode" required>
+                    <option value="manual" {% if upload_settings.processing_mode == "manual" %}selected{% endif %}>Ручной режим</option>
+
+                    {% if has_chat_models %}
+                    <option value="llm" {% if upload_settings.processing_mode == "llm" %}selected{% endif %}>LLM-помощник</option>
+                    {% endif %}
+                </select>
+                <small>LLM пока не запускает автономный монтаж.</small>
+            </div>
+
+            <div class="form-group" id="llm_model_group">
+                <label for="llm_model_name">Модель LLM</label>
+
+                <select id="llm_model_name" name="llm_model_name" disabled>
+                    {% for model in chat_models %}
+                    <option
+                        value="{{ model.model_name }}"
+                        {% if upload_settings.llm_model_name == model.model_name or (not upload_settings.llm_model_name and model.is_default) %}selected{% endif %}
+                    >
+                        {{ model.display_name or model.model_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+
+                <small>Активно только в режиме LLM.</small>
+            </div>
+
+            <div class="form-group" id="trim_group">
+                <label for="trim_mode">Обрезка видео</label>
+
+                <select id="trim_mode" name="trim_mode" required>
+                    <option value="no_trim" {% if upload_settings.trim_mode == "no_trim" %}selected{% endif %}>Без обрезки</option>
+                    <option value="manual_range" {% if upload_settings.trim_mode == "manual_range" %}selected{% endif %}>Обрезать по таймингам</option>
+                </select>
+
+                <small>Если указать тайминги, субтитры будут смещены под обрезанный клип.</small>
+            </div>
+
+            <div class="form-group">
+                <label for="video_layout_preset">Макет кадра</label>
+                <select id="video_layout_preset" name="video_layout_preset" required>
+                    <option value="vertical_crop_center" {% if upload_settings.video_layout_preset == "vertical_crop_center" %}selected{% endif %}>Shorts 9:16 — центр кадра</option>
+                    <option value="vertical_blur_background" {% if upload_settings.video_layout_preset == "vertical_blur_background" %}selected{% endif %}>Shorts 9:16 — размытый фон</option>
+                    <option value="original_aspect" {% if upload_settings.video_layout_preset == "original_aspect" %}selected{% endif %}>Оригинальный формат</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-row" id="trim_time_fields">
+            <div class="form-group">
+                <label for="trim_start_seconds">Начало, сек.</label>
+                <input
+                    type="number"
+                    id="trim_start_seconds"
+                    name="trim_start_seconds"
+                    min="0"
+                    step="0.001"
+                    placeholder="Например: 12.5"
+                    value="{{ upload_settings.trim_start_seconds or '' }}"
+                    disabled
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="trim_end_seconds">Конец, сек.</label>
+                <input
+                    type="number"
+                    id="trim_end_seconds"
+                    name="trim_end_seconds"
+                    min="0"
+                    step="0.001"
+                    placeholder="Например: 48.2"
+                    value="{{ upload_settings.trim_end_seconds or '' }}"
+                    disabled
+                >
+            </div>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="section-heading">
+            <div>
+                <h2>Субтитры</h2>
+                <p>При включении backend распознает полный исходник из storage/uploads и вшивает слова в финальное видео.</p>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="subtitle_mode">Добавление субтитров</label>
+            <select id="subtitle_mode" name="subtitle_mode">
+                <option value="off" {% if upload_settings.subtitle_mode == "off" %}selected{% endif %}>Не включать субтитры</option>
+                <option value="burn_in" {% if upload_settings.subtitle_mode == "burn_in" %}selected{% endif %}>Вшить субтитры в видео</option>
+            </select>
+            <small>Включение субтитров заметно увеличивает время обработки из-за Whisper large-v3.</small>
+        </div>
+
+        <div id="subtitle_settings" class="subtitle-settings is-disabled">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="subtitle_font_color">Цвет текста</label>
+                    <input data-subtitle-field type="color" id="subtitle_font_color" name="subtitle_font_color" value="{{ upload_settings.subtitle_font_color }}">
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_font_family">Шрифт</label>
+                    <select data-subtitle-field id="subtitle_font_family" name="subtitle_font_family">
+                        <option value="Arial" {% if upload_settings.subtitle_font_family == "Arial" %}selected{% endif %}>Arial</option>
+                        <option value="Arial Black" {% if upload_settings.subtitle_font_family == "Arial Black" %}selected{% endif %}>Arial Black</option>
+                        <option value="Impact" {% if upload_settings.subtitle_font_family == "Impact" %}selected{% endif %}>Impact</option>
+                        <option value="Segoe UI" {% if upload_settings.subtitle_font_family == "Segoe UI" %}selected{% endif %}>Segoe UI</option>
+                        <option value="Tahoma" {% if upload_settings.subtitle_font_family == "Tahoma" %}selected{% endif %}>Tahoma</option>
+                        <option value="Verdana" {% if upload_settings.subtitle_font_family == "Verdana" %}selected{% endif %}>Verdana</option>
+                        <option value="Trebuchet MS" {% if upload_settings.subtitle_font_family == "Trebuchet MS" %}selected{% endif %}>Trebuchet MS</option>
+                        <option value="Georgia" {% if upload_settings.subtitle_font_family == "Georgia" %}selected{% endif %}>Georgia</option>
+                        <option value="Times New Roman" {% if upload_settings.subtitle_font_family == "Times New Roman" %}selected{% endif %}>Times New Roman</option>
+                        <option value="Courier New" {% if upload_settings.subtitle_font_family == "Courier New" %}selected{% endif %}>Courier New</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_font_style">Начертание</label>
+                    <select data-subtitle-field id="subtitle_font_style" name="subtitle_font_style">
+                        <option value="bold" {% if upload_settings.subtitle_font_style == "bold" %}selected{% endif %}>Жирный</option>
+                        <option value="regular" {% if upload_settings.subtitle_font_style == "regular" %}selected{% endif %}>Обычный</option>
+                        <option value="uppercase" {% if upload_settings.subtitle_font_style == "uppercase" %}selected{% endif %}>Капсом</option>
+                        <option value="subtitle_pop" {% if upload_settings.subtitle_font_style == "subtitle_pop" %}selected{% endif %}>Shorts pop-style</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_font_size">Размер текста</label>
+                    <input data-subtitle-field type="number" id="subtitle_font_size" name="subtitle_font_size" min="16" max="220" step="1" value="{{ upload_settings.subtitle_font_size }}">
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_max_words_on_screen">Макс. слов на экране</label>
+                    <input data-subtitle-field type="number" id="subtitle_max_words_on_screen" name="subtitle_max_words_on_screen" min="1" max="12" step="1" value="{{ upload_settings.subtitle_max_words_on_screen }}">
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_outline_enabled">Контур</label>
+                    <select data-subtitle-field id="subtitle_outline_enabled" name="subtitle_outline_enabled">
+                        <option value="true" {% if upload_settings.subtitle_outline_enabled %}selected{% endif %}>Включить контур</option>
+                        <option value="false" {% if not upload_settings.subtitle_outline_enabled %}selected{% endif %}>Без контура</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="subtitle_outline_color_group">
+                    <label for="subtitle_outline_color">Цвет контура</label>
+                    <input data-subtitle-outline-field type="color" id="subtitle_outline_color" name="subtitle_outline_color" value="{{ upload_settings.subtitle_outline_color }}">
+                </div>
+
+                <div class="form-group" id="subtitle_outline_width_group">
+                    <label for="subtitle_outline_width">Размер контура</label>
+                    <input data-subtitle-outline-field type="number" id="subtitle_outline_width" name="subtitle_outline_width" min="0" max="32" step="1" value="{{ upload_settings.subtitle_outline_width }}">
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_position">Позиционирование</label>
+                    <select data-subtitle-field id="subtitle_position" name="subtitle_position">
+                        <option value="center" {% if upload_settings.subtitle_position == "center" %}selected{% endif %}>Ровно по центру</option>
+                        <option value="three_quarters_bottom" {% if upload_settings.subtitle_position == "three_quarters_bottom" %}selected{% endif %}>3/4 снизу</option>
+                        <option value="three_quarters_top" {% if upload_settings.subtitle_position == "three_quarters_top" %}selected{% endif %}>3/4 сверху</option>
+                        <option value="half_bottom" {% if upload_settings.subtitle_position == "half_bottom" %}selected{% endif %}>1/2 снизу</option>
+                        <option value="half_top" {% if upload_settings.subtitle_position == "half_top" %}selected{% endif %}>1/2 сверху</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="subtitle_animation_style">Стиль анимации</label>
+                    <select data-subtitle-field id="subtitle_animation_style" name="subtitle_animation_style">
+                        <option value="all_at_once" {% if upload_settings.subtitle_animation_style == "all_at_once" %}selected{% endif %}>Весь текст разом</option>
+                        <option value="word_by_word" {% if upload_settings.subtitle_animation_style == "word_by_word" %}selected{% endif %}>По одному слову</option>
+                        <option value="word_jump" {% if upload_settings.subtitle_animation_style == "word_jump" %}selected{% endif %}>По одному слову, прыгающие слова</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="subtitle_jump_scale_group">
+                    <label for="subtitle_jump_scale_percent">Сила прыжка, %</label>
+                    <input
+                        data-subtitle-jump-field
+                        type="number"
+                        id="subtitle_jump_scale_percent"
+                        name="subtitle_jump_scale_percent"
+                        min="100"
+                        max="150"
+                        step="1"
+                        value="{{ upload_settings.subtitle_jump_scale_percent }}"
+                    >
+                    <small>105% обычно достаточно. Чем больше значение, тем заметнее прыжок.</small>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-section form-section-actions">
+        <div>
+            <h2>Результат</h2>
+            <p>Финальный файл будет сохранен как storage/output/final.mp4.</p>
+        </div>
+
+        <div class="actions">
+            <button id="start_button" type="submit">Начать обработку</button>
+
+            <a id="download_button" class="download-button is-disabled" href="#" aria-disabled="true">
+                Скачать результат
+            </a>
+        </div>
+    </section>
+</form>
+
+<div id="processing_status" class="processing-status is-hidden">
+    <div class="spinner"></div>
+    <div>
+        <strong id="processing_status_title">Обработка видео...</strong>
+        <p id="processing_status_text">FFmpeg работает. Для длинного видео это может занять время.</p>
+    </div>
+</div>
+
+<div id="result_message" class="result-message is-hidden"></div>
+
+<div id="page_data" data-has-chat-models="{{ '1' if has_chat_models else '0' }}"></div>
+
+<script>
+    const pageData = document.getElementById("page_data");
+    const hasChatModels = pageData.dataset.hasChatModels === "1";
+
+    const modeSelect = document.getElementById("processing_mode");
+    const llmModelSelect = document.getElementById("llm_model_name");
+    const llmModelGroup = document.getElementById("llm_model_group");
+
+    const trimGroup = document.getElementById("trim_group");
+    const trimModeSelect = document.getElementById("trim_mode");
+    const trimTimeFields = document.getElementById("trim_time_fields");
+    const trimStartInput = document.getElementById("trim_start_seconds");
+    const trimEndInput = document.getElementById("trim_end_seconds");
+
+    const subtitleModeSelect = document.getElementById("subtitle_mode");
+    const subtitleSettings = document.getElementById("subtitle_settings");
+    const subtitleFields = document.querySelectorAll("[data-subtitle-field]");
+    const subtitleOutlineSelect = document.getElementById("subtitle_outline_enabled");
+    const subtitleOutlineFields = document.querySelectorAll("[data-subtitle-outline-field]");
+    const subtitleOutlineColorGroup = document.getElementById("subtitle_outline_color_group");
+    const subtitleOutlineWidthGroup = document.getElementById("subtitle_outline_width_group");
+    const subtitleAnimationSelect = document.getElementById("subtitle_animation_style");
+    const subtitleJumpScaleGroup = document.getElementById("subtitle_jump_scale_group");
+    const subtitleJumpFields = document.querySelectorAll("[data-subtitle-jump-field]");
+
+    const form = document.getElementById("pipeline_form");
+    const startButton = document.getElementById("start_button");
+    const downloadButton = document.getElementById("download_button");
+
+    const processingStatus = document.getElementById("processing_status");
+    const processingStatusTitle = document.getElementById("processing_status_title");
+    const processingStatusText = document.getElementById("processing_status_text");
+    const resultMessage = document.getElementById("result_message");
+
+    function syncModeFields() {
+        const isLlm = modeSelect.value === "llm";
+        const isManual = modeSelect.value === "manual";
+        const isManualTrim = isManual && trimModeSelect.value === "manual_range";
+
+        llmModelSelect.disabled = !isLlm || !hasChatModels;
+        llmModelSelect.required = isLlm && hasChatModels;
+
+        llmModelGroup.classList.toggle("is-disabled", !isLlm);
+
+        trimModeSelect.disabled = !isManual;
+        trimGroup.classList.toggle("is-disabled", !isManual);
+
+        if (!isManual) {
+            trimModeSelect.value = "no_trim";
+        }
+
+        trimStartInput.disabled = !isManualTrim;
+        trimEndInput.disabled = !isManualTrim;
+
+        trimStartInput.required = isManualTrim;
+        trimEndInput.required = isManualTrim;
+
+        if (!isManualTrim) {
+            trimStartInput.value = "";
+            trimEndInput.value = "";
+        }
+
+        trimTimeFields.classList.toggle("is-disabled", !isManualTrim);
+    }
+
+    function syncSubtitleFields() {
+        const subtitlesEnabled = subtitleModeSelect.value === "burn_in";
+        const outlineEnabled = subtitleOutlineSelect.value === "true";
+        const jumpEnabled = subtitleAnimationSelect.value === "word_jump";
+
+        subtitleSettings.classList.toggle("is-disabled", !subtitlesEnabled);
+
+        subtitleFields.forEach(function (field) {
+            field.disabled = !subtitlesEnabled;
+        });
+
+        subtitleOutlineFields.forEach(function (field) {
+            field.disabled = !subtitlesEnabled || !outlineEnabled;
+        });
+
+        subtitleJumpFields.forEach(function (field) {
+            field.disabled = !subtitlesEnabled || !jumpEnabled;
+        });
+
+        subtitleOutlineColorGroup.classList.toggle("is-disabled", !subtitlesEnabled || !outlineEnabled);
+        subtitleOutlineWidthGroup.classList.toggle("is-disabled", !subtitlesEnabled || !outlineEnabled);
+        subtitleJumpScaleGroup.classList.toggle("is-disabled", !subtitlesEnabled || !jumpEnabled);
+    }
+
+    function setProcessingState() {
+        const subtitlesEnabled = subtitleModeSelect.value === "burn_in";
+
+        startButton.disabled = true;
+        startButton.textContent = "Обрабатываю...";
+
+        downloadButton.classList.add("is-disabled");
+        downloadButton.href = "#";
+        downloadButton.setAttribute("aria-disabled", "true");
+
+        resultMessage.classList.add("is-hidden");
+        resultMessage.classList.remove("is-success", "is-error");
+        resultMessage.textContent = "";
+
+        processingStatus.classList.remove("is-hidden");
+        processingStatus.classList.remove("is-success", "is-error");
+
+        if (subtitlesEnabled) {
+            processingStatusTitle.textContent = "Распознаю текст и вшиваю субтитры...";
+            processingStatusText.textContent = "Сначала Whisper обработает исходник, затем FFmpeg соберет финальный файл.";
+        } else {
+            processingStatusTitle.textContent = "Обработка видео...";
+            processingStatusText.textContent = "FFmpeg работает. Страница не зависла, просто дождись завершения.";
+        }
+    }
+
+    function setSuccessState(result) {
+        startButton.disabled = false;
+        startButton.textContent = "Начать обработку";
+
+        processingStatus.classList.add("is-hidden");
+
+        downloadButton.href = result.download_url || "/api/videos/download";
+        downloadButton.classList.remove("is-disabled");
+        downloadButton.removeAttribute("aria-disabled");
+
+        resultMessage.textContent = "Готово. Финальный файл можно скачать.";
+        resultMessage.classList.remove("is-hidden", "is-error");
+        resultMessage.classList.add("is-success");
+    }
+
+    function setErrorState(message) {
+        startButton.disabled = false;
+        startButton.textContent = "Начать обработку";
+
+        processingStatus.classList.add("is-hidden");
+
+        downloadButton.classList.add("is-disabled");
+        downloadButton.href = "#";
+        downloadButton.setAttribute("aria-disabled", "true");
+
+        resultMessage.textContent = message;
+        resultMessage.classList.remove("is-hidden", "is-success");
+        resultMessage.classList.add("is-error");
+    }
+
+    function buildFormDataIncludingDisabledFields() {
+        const disabledFields = Array.from(form.querySelectorAll(":disabled"));
+
+        disabledFields.forEach(function (field) {
+            field.disabled = false;
+        });
+
+        const formData = new FormData(form);
+
+        disabledFields.forEach(function (field) {
+            field.disabled = true;
+        });
+
+        syncModeFields();
+        syncSubtitleFields();
+
+        return formData;
+    }
+
+    form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+
+        setProcessingState();
+
+        try {
+            const formData = buildFormDataIncludingDisabledFields();
+
+            const response = await fetch(form.action, {
+                method: "POST",
+                body: formData
+            });
+
+            let result = null;
+
+            try {
+                result = await response.json();
+            } catch {
+                result = null;
+            }
+
+            if (!response.ok) {
+                const detail = result && result.detail ? result.detail : "Ошибка обработки видео.";
+                throw new Error(detail);
+            }
+
+            setSuccessState(result);
+        } catch (error) {
+            setErrorState(error.message || "Неизвестная ошибка обработки.");
+        }
+    });
+
+    downloadButton.addEventListener("click", function (event) {
+        if (downloadButton.classList.contains("is-disabled")) {
+            event.preventDefault();
+        }
+    });
+
+    modeSelect.addEventListener("change", syncModeFields);
+    trimModeSelect.addEventListener("change", syncModeFields);
+    subtitleModeSelect.addEventListener("change", syncSubtitleFields);
+    subtitleOutlineSelect.addEventListener("change", syncSubtitleFields);
+    subtitleAnimationSelect.addEventListener("change", syncSubtitleFields);
+
+    syncModeFields();
+    syncSubtitleFields();
+</script>
+{% endblock %}

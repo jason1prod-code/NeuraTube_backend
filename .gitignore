@@ -1,0 +1,43 @@
+__pycache__/
+*.py[cod]
+
+.venv/
+venv/
+app/venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.secrets/
+credentials.json
+credentials.yaml
+credentials.yml
+secrets.json
+secrets.yaml
+secrets.yml
+*.secret
+config.local.*
+service-account*.json
+
+# Old data runtime dirs, if still used somewhere
+data/output/*
+data/temp/*
+!data/input/.gitkeep
+!data/output/.gitkeep
+!data/temp/.gitkeep
+
+# Backend runtime storage
+storage/uploads/*
+storage/output/*
+storage/temp/*
+!storage/uploads/.gitkeep
+!storage/output/.gitkeep
+!storage/temp/.gitkeep
+
+.pytest_cache/

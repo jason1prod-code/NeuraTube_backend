@@ -1,0 +1,20 @@
+{
+  "processing_mode": "manual",
+  "llm_model_name": null,
+  "trim_mode": "no_trim",
+  "trim_start_seconds": null,
+  "trim_end_seconds": null,
+  "video_layout_preset": "vertical_blur_background",
+  "subtitle_mode": "burn_in",
+  "subtitle_font_family": "Arial",
+  "subtitle_font_style": "bold",
+  "subtitle_font_color": "#ffff00",
+  "subtitle_outline_enabled": true,
+  "subtitle_outline_color": "#000000",
+  "subtitle_outline_width": 6,
+  "subtitle_font_size": 85,
+  "subtitle_max_words_on_screen": 5,
+  "subtitle_position": "three_quarters_bottom",
+  "subtitle_animation_style": "word_jump",
+  "subtitle_jump_scale_percent": 110
+}
