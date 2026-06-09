@@ -19,6 +19,20 @@ JOB_STATUS_PENDING = "pending"
 JOB_STATUS_RUNNING = "running"
 JOB_STATUS_SUCCEEDED = "succeeded"
 JOB_STATUS_FAILED = "failed"
+JOB_STATUS_CANCELING = "canceling"
+JOB_STATUS_CANCELED = "canceled"
+
+ACTIVE_JOB_STATUSES = {
+    JOB_STATUS_PENDING,
+    JOB_STATUS_RUNNING,
+    JOB_STATUS_CANCELING,
+}
+
+TERMINAL_JOB_STATUSES = {
+    JOB_STATUS_SUCCEEDED,
+    JOB_STATUS_FAILED,
+    JOB_STATUS_CANCELED,
+}
 
 _JOBS_LOCK = Lock()
 
@@ -106,7 +120,7 @@ def create_video_job(
         "id": job_id,
         "kind": kind,
         "status": JOB_STATUS_PENDING,
-        "message": "Task queued.",
+        "message": "Задача поставлена в очередь.",
         "created_at": now,
         "updated_at": now,
         "started_at": None,
@@ -119,6 +133,9 @@ def create_video_job(
             "reaction_original_filename": None,
             "reaction_stored_filename": None,
             "reaction_upload_path": None,
+            "watermark_original_filename": None,
+            "watermark_stored_filename": None,
+            "watermark_upload_path": None,
             "final_output_path": None,
             "final_output_paths": [],
             "final_archive_path": None,
@@ -127,6 +144,7 @@ def create_video_job(
         "download_url": None,
         "transcript_download_url": None,
         "pipeline_steps": [],
+        "cancel_requested_at": None,
         "error": None,
     }
 
@@ -200,6 +218,76 @@ def get_latest_video_job(kind: str | None = None) -> dict[str, Any] | None:
     return job if isinstance(job, dict) else None
 
 
+def is_video_job_cancel_requested(job_id: str) -> bool:
+    job = get_video_job(job_id)
+
+    if job is None:
+        return False
+
+    return job.get("status") in {JOB_STATUS_CANCELING, JOB_STATUS_CANCELED}
+
+
+def request_video_job_cancel(job_id: str) -> dict[str, Any] | None:
+    now = utc_now_iso()
+
+    with _JOBS_LOCK:
+        state = load_jobs_state_unlocked()
+        job = state["jobs"].get(job_id)
+
+        if not isinstance(job, dict):
+            return None
+
+        if job.get("status") in TERMINAL_JOB_STATUSES:
+            return job
+
+        job["status"] = JOB_STATUS_CANCELING
+        job["message"] = "Остановка запрошена."
+        job["cancel_requested_at"] = now
+        job["updated_at"] = now
+        state["jobs"][job_id] = job
+        save_jobs_state_unlocked(state)
+
+    return job
+
+
+def mark_video_job_canceled(
+    job_id: str,
+    message: str = "Задача остановлена.",
+) -> dict[str, Any] | None:
+    return update_video_job(
+        job_id,
+        status=JOB_STATUS_CANCELED,
+        message=message,
+        error=None,
+        finished_at=utc_now_iso(),
+    )
+
+
+def cancel_unfinished_jobs_on_shutdown() -> None:
+    now = utc_now_iso()
+
+    with _JOBS_LOCK:
+        state = load_jobs_state_unlocked()
+        has_changes = False
+
+        for job in state["jobs"].values():
+            if not isinstance(job, dict):
+                continue
+
+            if job.get("status") not in ACTIVE_JOB_STATUSES:
+                continue
+
+            job["status"] = JOB_STATUS_CANCELED
+            job["message"] = "Задача остановлена при выключении backend."
+            job["error"] = None
+            job["finished_at"] = now
+            job["updated_at"] = now
+            has_changes = True
+
+        if has_changes:
+            save_jobs_state_unlocked(state)
+
+
 def mark_unfinished_jobs_interrupted() -> None:
     now = utc_now_iso()
 
@@ -211,7 +299,7 @@ def mark_unfinished_jobs_interrupted() -> None:
             if not isinstance(job, dict):
                 continue
 
-            if job.get("status") not in {JOB_STATUS_PENDING, JOB_STATUS_RUNNING}:
+            if job.get("status") not in ACTIVE_JOB_STATUSES:
                 continue
 
             job["status"] = JOB_STATUS_FAILED

@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import json
-import subprocess
-from typing import Any
+from typing import Any, Callable
 
 from PIL import ImageFont
 
 from app.core.paths import FFMPEG_BIN_PATH
 from app.services.ffmpeg.format import build_video_encoder_args
+from app.services.process_control import run_cancellable_command
 
 
 # -----------------------------------------------------------------------------
@@ -86,6 +86,8 @@ SUBTITLE_ANIMATION_WORD_JUMP = "word_jump"
 SUBTITLE_ANIMATION_STYLE_ALIASES = {
     SUBTITLE_ANIMATION_WORD_BY_WORD: SUBTITLE_ANIMATION_WORD_SEQUENCE,
     SUBTITLE_ANIMATION_WORD_JUMP: SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP,
+    SUBTITLE_ANIMATION_SINGLE_WORD: SUBTITLE_ANIMATION_WORD_SEQUENCE,
+    SUBTITLE_ANIMATION_SINGLE_WORD_JUMP: SUBTITLE_ANIMATION_WORD_SEQUENCE_JUMP,
 }
 
 SUPPORTED_SUBTITLE_ANIMATION_STYLES = {
@@ -995,6 +997,8 @@ def render_subtitles_from_words_json(
     clip_start_seconds: float = 0.0,
     clip_end_seconds: float | None = None,
     clip_ranges: list[dict[str, float]] | None = None,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     input_video_path = Path(input_video_path)
     output_video_path = Path(output_video_path)
@@ -1027,7 +1031,7 @@ def render_subtitles_from_words_json(
         "-map",
         "0:v:0",
         "-map",
-        "0:a?",
+        "0:a:0?",
         "-vf",
         subtitles_filter,
         *build_video_encoder_args(),
@@ -1038,12 +1042,10 @@ def render_subtitles_from_words_json(
         str(output_video_path),
     ]
 
-    completed = subprocess.run(
+    completed = run_cancellable_command(
         command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        job_id=job_id,
+        cancel_checker=cancel_checker,
     )
 
     if completed.returncode != 0:

@@ -1,7 +1,8 @@
 from pathlib import Path
-import subprocess
+from typing import Callable
 
 from app.core.paths import FFMPEG_BIN_PATH
+from app.services.process_control import run_cancellable_command
 
 
 DEFAULT_AUDIO_SAMPLE_RATE = 16000
@@ -16,6 +17,8 @@ def extract_audio_to_wav(
     output_audio_path: str | Path,
     ffmpeg_bin_path: str = FFMPEG_BIN_PATH,
     sample_rate: int = DEFAULT_AUDIO_SAMPLE_RATE,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> dict:
     input_video_path = Path(input_video_path)
     output_audio_path = Path(output_audio_path)
@@ -47,12 +50,10 @@ def extract_audio_to_wav(
         str(output_audio_path),
     ]
 
-    completed = subprocess.run(
+    completed = run_cancellable_command(
         command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        job_id=job_id,
+        cancel_checker=cancel_checker,
     )
 
     if completed.returncode != 0:

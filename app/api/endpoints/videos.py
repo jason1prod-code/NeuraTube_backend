@@ -18,11 +18,15 @@ from app.db.repositories.llm_models_repo import (
 from app.services.ffmpeg.audio import extract_audio_to_wav
 from app.services.ffmpeg.cutting import cut_video_by_time
 from app.services.ffmpeg.format import (
+    FrameHeadlineStyle,
     SUPPORTED_VIDEO_LAYOUT_PRESETS,
-    VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT,
+    VideoEffectsSettings,
+    apply_video_effects,
     apply_reaction_video_layout,
     apply_video_layout,
+    has_enabled_video_effects,
     is_reaction_video_layout,
+    is_reaction_text_video_layout,
 )
 from app.services.ffmpeg.subtitles import (
     SUBTITLE_MODE_BURN_IN,
@@ -42,12 +46,19 @@ from app.services.upload_form_state import (
     normalize_upload_settings,
     save_upload_settings,
     select_upload_profile,
+    update_upload_profile_settings,
 )
-from app.services.llm_clip_planner import plan_clip_ranges_with_llm
+from app.services.llm_clip_planner import plan_clip_ranges_with_llm, unload_ollama_model
+from app.services.process_control import (
+    ProcessCancelledError,
+    terminate_job_processes,
+)
 from app.services.video_job_state import (
+    JOB_STATUS_CANCELED,
     JOB_KIND_PIPELINE,
     JOB_KIND_TRANSCRIPT,
     JOB_STATUS_FAILED,
+    JOB_STATUS_PENDING,
     JOB_STATUS_RUNNING,
     JOB_STATUS_SUCCEEDED,
     create_video_job,
@@ -56,11 +67,16 @@ from app.services.video_job_state import (
     get_job_upload_dir,
     get_latest_video_job,
     get_video_job,
+    is_video_job_cancel_requested,
+    mark_video_job_canceled,
+    request_video_job_cancel,
     update_video_job,
     update_video_job_file,
     utc_now_iso,
 )
-from app.services.whisper.transcribe import transcribe_audio_with_word_timestamps
+from app.services.whisper.worker_runner import (
+    transcribe_audio_with_word_timestamps_in_subprocess,
+)
 
 
 router = APIRouter(prefix="/videos", tags=["videos"])
@@ -195,6 +211,13 @@ def build_subtitle_style(
     subtitle_animation_style: str,
     subtitle_jump_scale_percent: int,
 ) -> SubtitleStyle:
+    if subtitle_animation_style == "single_word":
+        subtitle_animation_style = "word_sequence"
+        subtitle_max_words_on_screen = 1
+    elif subtitle_animation_style == "single_word_jump":
+        subtitle_animation_style = "word_sequence_jump"
+        subtitle_max_words_on_screen = 1
+
     return SubtitleStyle(
         font_family=subtitle_font_family,
         font_style=subtitle_font_style,
@@ -230,6 +253,101 @@ def build_subtitle_settings_payload(
     }
 
 
+def build_frame_headline_style(
+    font_family: str,
+    font_style: str,
+    font_color: str,
+    outline_enabled: bool,
+    outline_color: str,
+    outline_width: int,
+    font_size: int,
+) -> FrameHeadlineStyle:
+    return FrameHeadlineStyle(
+        font_family=font_family,
+        font_style=font_style,
+        font_color=font_color,
+        font_size=font_size,
+        outline_enabled=outline_enabled,
+        outline_color=outline_color,
+        outline_width=outline_width,
+    )
+
+
+def build_frame_headline_settings_payload(
+    frame_headline_text: str,
+    frame_headline_style: FrameHeadlineStyle,
+) -> dict[str, Any]:
+    return {
+        "frame_headline_text": frame_headline_text,
+        "frame_headline_font_family": frame_headline_style.font_family,
+        "frame_headline_font_style": frame_headline_style.font_style,
+        "frame_headline_font_color": frame_headline_style.font_color,
+        "frame_headline_outline_enabled": frame_headline_style.outline_enabled,
+        "frame_headline_outline_color": frame_headline_style.outline_color,
+        "frame_headline_outline_width": frame_headline_style.outline_width,
+        "frame_headline_font_size": frame_headline_style.font_size,
+    }
+
+
+def build_video_effects_settings(
+    mirror_enabled: bool,
+    grain_enabled: bool,
+    grain_strength_percent: int,
+    speed_variation_enabled: bool,
+    speed_variation_strength_percent: int,
+    watermark_enabled: bool,
+    watermark_size_percent: int,
+    watermark_position: str,
+    watermark_opacity_percent: int,
+    watermark_remove_background_enabled: bool,
+    watermark_background_color: str,
+    watermark_background_similarity_percent: int,
+) -> VideoEffectsSettings:
+    return VideoEffectsSettings(
+        mirror_enabled=mirror_enabled,
+        grain_enabled=grain_enabled,
+        grain_strength_percent=grain_strength_percent,
+        speed_variation_enabled=speed_variation_enabled,
+        speed_variation_strength_percent=speed_variation_strength_percent,
+        watermark_enabled=watermark_enabled,
+        watermark_size_percent=watermark_size_percent,
+        watermark_position=watermark_position,
+        watermark_opacity_percent=watermark_opacity_percent,
+        watermark_remove_background_enabled=watermark_remove_background_enabled,
+        watermark_background_color=watermark_background_color,
+        watermark_background_similarity_percent=(
+            watermark_background_similarity_percent
+        ),
+    )
+
+
+def build_video_effects_settings_payload(
+    video_effects_settings: VideoEffectsSettings,
+) -> dict[str, Any]:
+    return {
+        "mirror_enabled": video_effects_settings.mirror_enabled,
+        "grain_enabled": video_effects_settings.grain_enabled,
+        "grain_strength_percent": video_effects_settings.grain_strength_percent,
+        "speed_variation_enabled": video_effects_settings.speed_variation_enabled,
+        "speed_variation_strength_percent": (
+            video_effects_settings.speed_variation_strength_percent
+        ),
+        "watermark_enabled": video_effects_settings.watermark_enabled,
+        "watermark_size_percent": video_effects_settings.watermark_size_percent,
+        "watermark_position": video_effects_settings.watermark_position,
+        "watermark_opacity_percent": (
+            video_effects_settings.watermark_opacity_percent
+        ),
+        "watermark_remove_background_enabled": (
+            video_effects_settings.watermark_remove_background_enabled
+        ),
+        "watermark_background_color": video_effects_settings.watermark_background_color,
+        "watermark_background_similarity_percent": (
+            video_effects_settings.watermark_background_similarity_percent
+        ),
+    }
+
+
 def get_clip_ranges_for_subtitles(
     trim_mode: str,
     trim_ranges: list[dict[str, float]],
@@ -257,6 +375,21 @@ def validate_pipeline_settings(
     trim_mode: str,
     trim_ranges: list[dict[str, float]],
     video_layout_preset: str,
+    grain_strength_percent: int,
+    speed_variation_strength_percent: int,
+    watermark_size_percent: int,
+    watermark_position: str,
+    watermark_opacity_percent: int,
+    watermark_background_color: str,
+    watermark_background_similarity_percent: int,
+    frame_headline_text: str | None,
+    frame_headline_font_family: str,
+    frame_headline_font_style: str,
+    frame_headline_font_color: str,
+    frame_headline_outline_enabled: bool,
+    frame_headline_outline_color: str,
+    frame_headline_outline_width: int,
+    frame_headline_font_size: int,
     subtitle_mode: str,
     subtitle_font_family: str,
     subtitle_font_style: str,
@@ -352,6 +485,85 @@ def validate_pipeline_settings(
             detail=f"Unsupported video_layout_preset: {video_layout_preset}",
         )
 
+    if not 0 <= grain_strength_percent <= 100:
+        raise HTTPException(
+            status_code=400,
+            detail="grain_strength_percent must be between 0 and 100.",
+        )
+
+    if not 0 <= speed_variation_strength_percent <= 100:
+        raise HTTPException(
+            status_code=400,
+            detail="speed_variation_strength_percent must be between 0 and 100.",
+        )
+
+    if not 1 <= watermark_size_percent <= 60:
+        raise HTTPException(
+            status_code=400,
+            detail="watermark_size_percent must be between 1 and 60.",
+        )
+
+    if watermark_position not in {
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported watermark_position.",
+        )
+
+    if not 0 <= watermark_opacity_percent <= 100:
+        raise HTTPException(
+            status_code=400,
+            detail="watermark_opacity_percent must be between 0 and 100.",
+        )
+
+    ensure_hex_color(watermark_background_color, "watermark_background_color")
+
+    if not 0 <= watermark_background_similarity_percent <= 100:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "watermark_background_similarity_percent must be between 0 and 100."
+            ),
+        )
+
+    if is_reaction_text_video_layout(video_layout_preset):
+        if not frame_headline_text or not frame_headline_text.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="frame_headline_text is required for selected layout.",
+            )
+
+        if frame_headline_font_family not in SUPPORTED_SUBTITLE_FONT_FAMILIES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported frame_headline_font_family: {frame_headline_font_family}",
+            )
+
+        if frame_headline_font_style not in SUPPORTED_SUBTITLE_FONT_STYLES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported frame_headline_font_style: {frame_headline_font_style}",
+            )
+
+        ensure_hex_color(frame_headline_font_color, "frame_headline_font_color")
+        ensure_hex_color(frame_headline_outline_color, "frame_headline_outline_color")
+
+        if not 16 <= frame_headline_font_size <= 220:
+            raise HTTPException(
+                status_code=400,
+                detail="frame_headline_font_size must be between 16 and 220.",
+            )
+
+        if not 0 <= frame_headline_outline_width <= 32:
+            raise HTTPException(
+                status_code=400,
+                detail="frame_headline_outline_width must be between 0 and 32.",
+            )
+
     if subtitle_mode not in SUPPORTED_SUBTITLE_MODES:
         raise HTTPException(
             status_code=400,
@@ -422,6 +634,9 @@ def build_upload_settings(
     trim_mode: str,
     trim_ranges: list[dict[str, float]],
     video_layout_preset: str,
+    video_effects_settings: VideoEffectsSettings,
+    frame_headline_text: str,
+    frame_headline_style: FrameHeadlineStyle,
     subtitle_mode: str,
     subtitle_style: SubtitleStyle,
 ) -> dict[str, Any]:
@@ -447,6 +662,11 @@ def build_upload_settings(
             "trim_end_seconds": first_range["end_seconds"] if first_range else None,
             "trim_ranges": trim_ranges if trim_mode == "manual_range" else [],
             "video_layout_preset": video_layout_preset,
+            **build_video_effects_settings_payload(video_effects_settings),
+            **build_frame_headline_settings_payload(
+                frame_headline_text=frame_headline_text,
+                frame_headline_style=frame_headline_style,
+            ),
             **build_subtitle_settings_payload(
                 subtitle_mode=subtitle_mode,
                 subtitle_style=subtitle_style,
@@ -522,6 +742,48 @@ def mark_job_failed(job_id: str, error: Exception) -> None:
     )
 
 
+class JobCancelledError(RuntimeError):
+    pass
+
+
+def ensure_job_not_cancelled(job_id: str) -> None:
+    if is_video_job_cancel_requested(job_id):
+        raise JobCancelledError("Job was canceled.")
+
+
+def mark_job_canceled(job_id: str) -> None:
+    mark_video_job_canceled(job_id, message="Задача остановлена.")
+
+
+def build_job_cancel_checker(job_id: str):
+    return lambda: is_video_job_cancel_requested(job_id)
+
+
+def transcribe_audio_for_job(
+    *,
+    job_id: str,
+    audio_path: str | Path,
+    output_dir: str | Path,
+    output_basename: str,
+    app_settings: Any,
+) -> dict[str, Any]:
+    ensure_job_not_cancelled(job_id)
+
+    return transcribe_audio_with_word_timestamps_in_subprocess(
+        audio_path=audio_path,
+        output_dir=output_dir,
+        model_name=app_settings.whisper_model_name,
+        device=app_settings.whisper_device,
+        compute_type=app_settings.whisper_compute_type,
+        batch_size=app_settings.whisper_batch_size,
+        language=app_settings.whisper_language or None,
+        backend=app_settings.whisper_backend,
+        output_basename=output_basename,
+        job_id=job_id,
+        cancel_checker=build_job_cancel_checker(job_id),
+    )
+
+
 def run_video_pipeline_job(
     job_id: str,
     upload_path: str,
@@ -529,10 +791,12 @@ def run_video_pipeline_job(
     original_filename: str,
     stored_filename: str,
     reaction_video_path: str | None = None,
+    watermark_image_path: str | None = None,
 ) -> None:
     app_settings = get_settings()
     upload_path = Path(upload_path)
     reaction_input_path = Path(reaction_video_path) if reaction_video_path else None
+    watermark_input_path = Path(watermark_image_path) if watermark_image_path else None
     job_output_dir = get_job_output_dir(job_id)
     job_temp_dir = get_job_temp_dir(job_id)
     audio_path = job_temp_dir / "audio" / "source.wav"
@@ -542,8 +806,10 @@ def run_video_pipeline_job(
     final_archive_path = job_output_dir / FINAL_OUTPUT_ZIP_FILENAME
     pipeline_steps: list[dict[str, Any]] = []
     final_video_paths: list[Path] = []
+    cancel_checker = build_job_cancel_checker(job_id)
 
     try:
+        ensure_job_not_cancelled(job_id)
         update_video_job(
             job_id,
             status=JOB_STATUS_RUNNING,
@@ -563,6 +829,67 @@ def run_video_pipeline_job(
         trim_ranges = upload_settings.get("trim_ranges") or []
         subtitles_enabled = is_subtitle_mode_enabled(upload_settings["subtitle_mode"])
         transcription_result: dict[str, Any] | None = None
+        source_effects_settings = build_video_effects_settings(
+            mirror_enabled=upload_settings["mirror_enabled"],
+            grain_enabled=upload_settings["grain_enabled"],
+            grain_strength_percent=upload_settings["grain_strength_percent"],
+            speed_variation_enabled=upload_settings["speed_variation_enabled"],
+            speed_variation_strength_percent=upload_settings[
+                "speed_variation_strength_percent"
+            ],
+            watermark_enabled=False,
+            watermark_size_percent=14,
+            watermark_position="top_right",
+            watermark_opacity_percent=0,
+            watermark_remove_background_enabled=False,
+            watermark_background_color="#ffffff",
+            watermark_background_similarity_percent=12,
+        )
+        final_effects_settings = build_video_effects_settings(
+            mirror_enabled=False,
+            grain_enabled=False,
+            grain_strength_percent=0,
+            speed_variation_enabled=False,
+            speed_variation_strength_percent=0,
+            watermark_enabled=upload_settings["watermark_enabled"],
+            watermark_size_percent=upload_settings["watermark_size_percent"],
+            watermark_position=upload_settings["watermark_position"],
+            watermark_opacity_percent=upload_settings["watermark_opacity_percent"],
+            watermark_remove_background_enabled=upload_settings[
+                "watermark_remove_background_enabled"
+            ],
+            watermark_background_color=upload_settings["watermark_background_color"],
+            watermark_background_similarity_percent=upload_settings[
+                "watermark_background_similarity_percent"
+            ],
+        )
+        source_effects_enabled = has_enabled_video_effects(source_effects_settings)
+        final_effects_enabled = has_enabled_video_effects(final_effects_settings)
+        transcribe_modified_clips = (
+            subtitles_enabled
+            and source_effects_settings.speed_variation_enabled
+            and source_effects_settings.speed_variation_strength_percent > 0
+        )
+        transcribe_manual_clips = subtitles_enabled and (
+            (
+                processing_mode == "manual"
+                and trim_mode == "manual_range"
+            )
+            or transcribe_modified_clips
+        )
+        needs_source_transcription = (
+            processing_mode == "llm"
+            or (subtitles_enabled and not transcribe_manual_clips)
+        )
+        frame_headline_style = build_frame_headline_style(
+            font_family=upload_settings["frame_headline_font_family"],
+            font_style=upload_settings["frame_headline_font_style"],
+            font_color=upload_settings["frame_headline_font_color"],
+            outline_enabled=upload_settings["frame_headline_outline_enabled"],
+            outline_color=upload_settings["frame_headline_outline_color"],
+            outline_width=upload_settings["frame_headline_outline_width"],
+            font_size=upload_settings["frame_headline_font_size"],
+        )
         subtitle_style = build_subtitle_style(
             subtitle_font_family=upload_settings["subtitle_font_family"],
             subtitle_font_style=upload_settings["subtitle_font_style"],
@@ -577,7 +904,7 @@ def run_video_pipeline_job(
             subtitle_jump_scale_percent=upload_settings["subtitle_jump_scale_percent"],
         )
 
-        if subtitles_enabled or processing_mode == "llm":
+        if needs_source_transcription:
             update_video_job_file(job_id, transcripts_dir=str(transcripts_dir))
 
             update_video_job(job_id, message="Извлекаю аудио для распознавания.")
@@ -586,6 +913,8 @@ def run_video_pipeline_job(
                 output_audio_path=audio_path,
                 ffmpeg_bin_path=FFMPEG_BIN_PATH,
                 sample_rate=16000,
+                job_id=job_id,
+                cancel_checker=cancel_checker,
             )
             pipeline_steps.append(
                 {
@@ -596,16 +925,13 @@ def run_video_pipeline_job(
             update_video_job(job_id, pipeline_steps=pipeline_steps)
 
             update_video_job(job_id, message="Распознаю текст.")
-            transcription_result = transcribe_audio_with_word_timestamps(
+            ensure_job_not_cancelled(job_id)
+            transcription_result = transcribe_audio_for_job(
+                job_id=job_id,
                 audio_path=audio_path,
                 output_dir=transcripts_dir,
-                model_name=app_settings.whisper_model_name,
-                device=app_settings.whisper_device,
-                compute_type=app_settings.whisper_compute_type,
-                batch_size=app_settings.whisper_batch_size,
-                language=app_settings.whisper_language or None,
-                backend=app_settings.whisper_backend,
                 output_basename="source",
+                app_settings=app_settings,
             )
             pipeline_steps.append(
                 {
@@ -645,6 +971,7 @@ def run_video_pipeline_job(
                     else None
                 ),
                 ollama_base_url=app_settings.ollama_base_url,
+                cancel_checker=cancel_checker,
             )
             pipeline_steps.append(
                 {
@@ -676,6 +1003,7 @@ def run_video_pipeline_job(
             clip_ranges = [None]
 
         for clip_index, clip_range in enumerate(clip_ranges, start=1):
+            ensure_job_not_cancelled(job_id)
             clip_label = f"{clip_index:03d}"
             update_video_job(
                 job_id,
@@ -692,6 +1020,8 @@ def run_video_pipeline_job(
                     start_seconds=float(clip_range["start_seconds"]),
                     end_seconds=float(clip_range["end_seconds"]),
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
                 )
                 pipeline_steps.append(
                     {
@@ -703,10 +1033,37 @@ def run_video_pipeline_job(
                 update_video_job(job_id, pipeline_steps=pipeline_steps)
                 current_input_path = clipped_path
 
+            if source_effects_enabled:
+                source_effects_output_path = (
+                    job_temp_dir / "source_effects" / f"source_{clip_label}.mp4"
+                )
+                update_video_job(
+                    job_id,
+                    message=f"Применяю эффекты исходника к клипу {clip_index} из {len(clip_ranges)}.",
+                )
+                source_effects_result = apply_video_effects(
+                    input_path=current_input_path,
+                    output_path=source_effects_output_path,
+                    ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    settings=source_effects_settings,
+                    work_dir=job_temp_dir / "source_effects" / clip_label,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
+                )
+                pipeline_steps.append(
+                    {
+                        "step": "source_video_effects",
+                        "clip_index": clip_index,
+                        "result": source_effects_result,
+                    }
+                )
+                update_video_job(job_id, pipeline_steps=pipeline_steps)
+                current_input_path = source_effects_output_path
+
             final_output_path = final_videos_dir / f"final_{clip_label}.mp4"
             layout_output_path = (
                 job_temp_dir / "formatted" / f"formatted_{clip_label}.mp4"
-                if subtitles_enabled
+                if subtitles_enabled or final_effects_enabled
                 else final_output_path
             )
 
@@ -720,6 +1077,10 @@ def run_video_pipeline_job(
                     float(clip_range["end_seconds"])
                     - float(clip_range["start_seconds"])
                     if clip_range is not None
+                    and not (
+                        source_effects_settings.speed_variation_enabled
+                        and source_effects_settings.speed_variation_strength_percent > 0
+                    )
                     else None
                 )
                 format_result = apply_reaction_video_layout(
@@ -727,9 +1088,15 @@ def run_video_pipeline_job(
                     reaction_input_path=reaction_input_path,
                     output_path=layout_output_path,
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    video_layout_preset=upload_settings["video_layout_preset"],
                     duration_seconds=clip_duration_seconds,
                     target_width=1080,
                     target_height=1920,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
+                    headline_text=upload_settings["frame_headline_text"],
+                    headline_style=frame_headline_style,
+                    work_dir=job_temp_dir / "headlines",
                 )
             else:
                 format_result = apply_video_layout(
@@ -739,6 +1106,8 @@ def run_video_pipeline_job(
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
                     target_width=1080,
                     target_height=1920,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
                 )
             pipeline_steps.append(
                 {
@@ -749,17 +1118,71 @@ def run_video_pipeline_job(
             )
             update_video_job(job_id, pipeline_steps=pipeline_steps)
 
+            effects_input_path = layout_output_path
+
             if subtitles_enabled:
+                subtitle_output_path = (
+                    job_temp_dir / "subtitled" / f"subtitled_{clip_label}.mp4"
+                    if final_effects_enabled
+                    else final_output_path
+                )
+                clip_words_json_path = words_json_path
+                subtitle_clip_ranges = [clip_range] if clip_range is not None else None
+
+                if transcribe_manual_clips:
+                    update_video_job_file(job_id, transcripts_dir=str(transcripts_dir))
+                    update_video_job(
+                        job_id,
+                        message=f"Распознаю текст клипа {clip_index} из {len(clip_ranges)}.",
+                    )
+                    clip_audio_path = job_temp_dir / "audio" / f"source_{clip_label}.wav"
+                    clip_audio_result = extract_audio_to_wav(
+                        input_video_path=current_input_path,
+                        output_audio_path=clip_audio_path,
+                        ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                        sample_rate=16000,
+                        job_id=job_id,
+                        cancel_checker=cancel_checker,
+                    )
+                    pipeline_steps.append(
+                        {
+                            "step": "clip_audio_extraction",
+                            "clip_index": clip_index,
+                            "result": clip_audio_result,
+                        }
+                    )
+                    update_video_job(job_id, pipeline_steps=pipeline_steps)
+
+                    clip_transcription_result = transcribe_audio_for_job(
+                        job_id=job_id,
+                        audio_path=clip_audio_path,
+                        output_dir=transcripts_dir,
+                        output_basename=f"source_{clip_label}",
+                        app_settings=app_settings,
+                    )
+                    pipeline_steps.append(
+                        {
+                            "step": "clip_transcription",
+                            "clip_index": clip_index,
+                            "result": clip_transcription_result,
+                        }
+                    )
+                    update_video_job(job_id, pipeline_steps=pipeline_steps)
+                    clip_words_json_path = Path(clip_transcription_result["words_json_path"])
+                    subtitle_clip_ranges = None
+
                 subtitle_result = render_subtitles_from_words_json(
                     input_video_path=layout_output_path,
-                    words_json_path=words_json_path,
-                    output_video_path=final_output_path,
+                    words_json_path=clip_words_json_path,
+                    output_video_path=subtitle_output_path,
                     ass_output_path=(
                         job_temp_dir / "subtitles" / f"source_{clip_label}.ass"
                     ),
                     style=subtitle_style,
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
-                    clip_ranges=[clip_range] if clip_range is not None else None,
+                    clip_ranges=subtitle_clip_ranges,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
                 )
                 pipeline_steps.append(
                     {
@@ -769,9 +1192,40 @@ def run_video_pipeline_job(
                     }
                 )
                 update_video_job(job_id, pipeline_steps=pipeline_steps)
+                effects_input_path = subtitle_output_path
+
+            if final_effects_enabled:
+                if upload_settings["watermark_enabled"] and watermark_input_path is None:
+                    raise RuntimeError(
+                        "Watermark image is required when watermark is enabled."
+                    )
+
+                update_video_job(
+                    job_id,
+                    message=f"Накладываю вотермарку на клип {clip_index} из {len(clip_ranges)}.",
+                )
+                effects_result = apply_video_effects(
+                    input_path=effects_input_path,
+                    output_path=final_output_path,
+                    ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    settings=final_effects_settings,
+                    watermark_image_path=watermark_input_path,
+                    work_dir=job_temp_dir / "effects" / clip_label,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
+                )
+                pipeline_steps.append(
+                    {
+                        "step": "watermark_overlay",
+                        "clip_index": clip_index,
+                        "result": effects_result,
+                    }
+                )
+                update_video_job(job_id, pipeline_steps=pipeline_steps)
 
             final_video_paths.append(final_output_path)
 
+        ensure_job_not_cancelled(job_id)
         build_final_videos_zip(final_video_paths, final_archive_path)
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(final_video_paths[0], get_final_output_path())
@@ -791,8 +1245,13 @@ def run_video_pipeline_job(
             pipeline_steps=pipeline_steps,
             finished_at=utc_now_iso(),
         )
+    except (JobCancelledError, ProcessCancelledError):
+        mark_job_canceled(job_id)
     except Exception as exc:
-        mark_job_failed(job_id, exc)
+        if is_video_job_cancel_requested(job_id):
+            mark_job_canceled(job_id)
+        else:
+            mark_job_failed(job_id, exc)
 
 
 def run_transcript_job(
@@ -809,8 +1268,10 @@ def run_transcript_job(
     transcripts_dir = job_output_dir / "transcripts"
     zip_path = job_output_dir / TRANSCRIPTS_ZIP_FILENAME
     pipeline_steps: list[dict[str, Any]] = []
+    cancel_checker = build_job_cancel_checker(job_id)
 
     try:
+        ensure_job_not_cancelled(job_id)
         update_video_job(
             job_id,
             status=JOB_STATUS_RUNNING,
@@ -831,6 +1292,8 @@ def run_transcript_job(
             output_audio_path=audio_path,
             ffmpeg_bin_path=FFMPEG_BIN_PATH,
             sample_rate=16000,
+            job_id=job_id,
+            cancel_checker=cancel_checker,
         )
         pipeline_steps.append(
             {
@@ -841,16 +1304,13 @@ def run_transcript_job(
         update_video_job(job_id, pipeline_steps=pipeline_steps)
 
         update_video_job(job_id, message="Распознаю текст.")
-        transcription_result = transcribe_audio_with_word_timestamps(
+        ensure_job_not_cancelled(job_id)
+        transcription_result = transcribe_audio_for_job(
+            job_id=job_id,
             audio_path=audio_path,
             output_dir=transcripts_dir,
-            model_name=app_settings.whisper_model_name,
-            device=app_settings.whisper_device,
-            compute_type=app_settings.whisper_compute_type,
-            batch_size=app_settings.whisper_batch_size,
-            language=app_settings.whisper_language or None,
-            backend=app_settings.whisper_backend,
             output_basename="source",
+            app_settings=app_settings,
         )
         pipeline_steps.append(
             {
@@ -859,6 +1319,7 @@ def run_transcript_job(
             }
         )
 
+        ensure_job_not_cancelled(job_id)
         build_transcripts_zip(
             transcript_paths=transcription_result,
             zip_path=zip_path,
@@ -872,8 +1333,13 @@ def run_transcript_job(
             pipeline_steps=pipeline_steps,
             finished_at=utc_now_iso(),
         )
+    except (JobCancelledError, ProcessCancelledError):
+        mark_job_canceled(job_id)
     except Exception as exc:
-        mark_job_failed(job_id, exc)
+        if is_video_job_cancel_requested(job_id):
+            mark_job_canceled(job_id)
+        else:
+            mark_job_failed(job_id, exc)
 
 
 @router.post("/settings/profiles")
@@ -910,6 +1376,26 @@ def delete_settings_profile(profile_id: str) -> dict:
     }
 
 
+@router.put("/settings/profiles/{profile_id}")
+def update_settings_profile(profile_id: str, payload: dict[str, Any] = Body(...)) -> dict:
+    try:
+        state = update_upload_profile_settings(
+            profile_id=profile_id,
+            settings=(
+                payload.get("settings")
+                if isinstance(payload.get("settings"), dict)
+                else None
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {
+        "status": "ok",
+        "profiles_state": state,
+    }
+
+
 @router.post("/settings/profiles/select")
 def select_settings_profile(payload: dict[str, Any] = Body(...)) -> dict:
     try:
@@ -936,7 +1422,6 @@ def start_video_pipeline(
         None,
         alias="llm_clip_duration_max_seconds",
     ),
-    llm_clip_count_enabled: bool = Form(False),
     llm_clip_count_raw: str | None = Form(None, alias="llm_clip_count"),
     settings_profile_id: str | None = Form(None),
 
@@ -946,12 +1431,27 @@ def start_video_pipeline(
 
     source_video_file: UploadFile = File(...),
     reaction_video_file: UploadFile | None = File(None),
+    watermark_image_file: UploadFile | None = File(None),
     video_layout_preset: str = Form(...),
+    mirror_enabled: bool = Form(False),
+    grain_strength_percent: int = Form(0),
+    speed_variation_strength_percent: int = Form(0),
+    watermark_size_percent: int = Form(14),
+    watermark_position: str = Form("top_right"),
+    watermark_opacity_percent: int = Form(0),
+    watermark_background_color: str = Form("#ffffff"),
+    watermark_background_similarity_percent: int = Form(0),
+    frame_headline_text: str = Form(""),
+    frame_headline_font_family: str = Form("Arial"),
+    frame_headline_font_style: str = Form("bold"),
+    frame_headline_font_color: str = Form("#ffffff"),
+    frame_headline_outline_color: str = Form("#000000"),
+    frame_headline_outline_width: int = Form(0),
+    frame_headline_font_size: int = Form(58),
     subtitle_mode: str = Form("off"),
     subtitle_font_family: str = Form("Arial"),
     subtitle_font_style: str = Form("bold"),
     subtitle_font_color: str = Form("#ffffff"),
-    subtitle_outline_enabled: bool = Form(True),
     subtitle_outline_color: str = Form("#000000"),
     subtitle_outline_width: int = Form(4),
     subtitle_font_size: int = Form(64),
@@ -972,6 +1472,18 @@ def start_video_pipeline(
         llm_clip_count_raw,
         "llm_clip_count",
     )
+    llm_clip_count_enabled = llm_clip_count is not None and llm_clip_count > 0
+    llm_clip_count = llm_clip_count if llm_clip_count_enabled else 0
+    grain_enabled = grain_strength_percent > 0
+    speed_variation_enabled = speed_variation_strength_percent > 0
+    watermark_enabled = watermark_image_file is not None and bool(
+        watermark_image_file.filename
+    )
+    watermark_remove_background_enabled = (
+        watermark_background_similarity_percent > 0
+    )
+    frame_headline_outline_enabled = frame_headline_outline_width > 0
+    subtitle_outline_enabled = subtitle_outline_width > 0
     trim_ranges = parse_trim_ranges(
         trim_mode=trim_mode,
         trim_starts_raw=trim_start_seconds_raw,
@@ -989,6 +1501,21 @@ def start_video_pipeline(
         trim_mode=trim_mode,
         trim_ranges=trim_ranges,
         video_layout_preset=video_layout_preset,
+        grain_strength_percent=grain_strength_percent,
+        speed_variation_strength_percent=speed_variation_strength_percent,
+        watermark_size_percent=watermark_size_percent,
+        watermark_position=watermark_position,
+        watermark_opacity_percent=watermark_opacity_percent,
+        watermark_background_color=watermark_background_color,
+        watermark_background_similarity_percent=watermark_background_similarity_percent,
+        frame_headline_text=frame_headline_text,
+        frame_headline_font_family=frame_headline_font_family,
+        frame_headline_font_style=frame_headline_font_style,
+        frame_headline_font_color=frame_headline_font_color,
+        frame_headline_outline_enabled=frame_headline_outline_enabled,
+        frame_headline_outline_color=frame_headline_outline_color,
+        frame_headline_outline_width=frame_headline_outline_width,
+        frame_headline_font_size=frame_headline_font_size,
         subtitle_mode=subtitle_mode,
         subtitle_font_family=subtitle_font_family,
         subtitle_font_style=subtitle_font_style,
@@ -1010,6 +1537,44 @@ def start_video_pipeline(
                 detail="reaction_video_file is required for reaction layout.",
             )
 
+    if watermark_enabled:
+        if watermark_image_file is None or not watermark_image_file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="watermark_image_file is required when watermark is enabled.",
+            )
+
+        content_type = watermark_image_file.content_type or ""
+
+        if content_type and not content_type.startswith("image/"):
+            raise HTTPException(
+                status_code=400,
+                detail="watermark_image_file must be an image.",
+            )
+
+    video_effects_settings = build_video_effects_settings(
+        mirror_enabled=mirror_enabled,
+        grain_enabled=grain_enabled,
+        grain_strength_percent=grain_strength_percent,
+        speed_variation_enabled=speed_variation_enabled,
+        speed_variation_strength_percent=speed_variation_strength_percent,
+        watermark_enabled=watermark_enabled,
+        watermark_size_percent=watermark_size_percent,
+        watermark_position=watermark_position,
+        watermark_opacity_percent=watermark_opacity_percent,
+        watermark_remove_background_enabled=watermark_remove_background_enabled,
+        watermark_background_color=watermark_background_color,
+        watermark_background_similarity_percent=watermark_background_similarity_percent,
+    )
+    frame_headline_style = build_frame_headline_style(
+        font_family=frame_headline_font_family,
+        font_style=frame_headline_font_style,
+        font_color=frame_headline_font_color,
+        outline_enabled=frame_headline_outline_enabled,
+        outline_color=frame_headline_outline_color,
+        outline_width=frame_headline_outline_width,
+        font_size=frame_headline_font_size,
+    )
     subtitle_style = build_subtitle_style(
         subtitle_font_family=subtitle_font_family,
         subtitle_font_style=subtitle_font_style,
@@ -1034,6 +1599,9 @@ def start_video_pipeline(
         trim_mode=trim_mode,
         trim_ranges=trim_ranges,
         video_layout_preset=video_layout_preset,
+        video_effects_settings=video_effects_settings,
+        frame_headline_text=frame_headline_text.strip(),
+        frame_headline_style=frame_headline_style,
         subtitle_mode=subtitle_mode,
         subtitle_style=subtitle_style,
     )
@@ -1086,6 +1654,29 @@ def start_video_pipeline(
             reaction_upload_path=str(reaction_upload_path),
         )
 
+    watermark_upload_path: Path | None = None
+
+    if watermark_image_file is not None and watermark_image_file.filename:
+        try:
+            (
+                watermark_original_filename,
+                watermark_stored_filename,
+                watermark_upload_path,
+            ) = copy_uploaded_video_to_job(
+                source_video_file=watermark_image_file,
+                job_id=job_id,
+            )
+        except OSError as exc:
+            mark_job_failed(job_id, exc)
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        update_video_job_file(
+            job_id,
+            watermark_original_filename=watermark_original_filename,
+            watermark_stored_filename=watermark_stored_filename,
+            watermark_upload_path=str(watermark_upload_path),
+        )
+
     start_daemon_thread(
         run_video_pipeline_job,
         job_id,
@@ -1094,6 +1685,7 @@ def start_video_pipeline(
         original_filename,
         stored_filename,
         str(reaction_upload_path) if reaction_upload_path else None,
+        str(watermark_upload_path) if watermark_upload_path else None,
     )
 
     return {
@@ -1174,6 +1766,40 @@ def get_job_status(job_id: str) -> dict:
     return {
         "status": "ok",
         "job": job,
+    }
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> dict:
+    job = get_video_job(job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    if job.get("status") in {JOB_STATUS_SUCCEEDED, JOB_STATUS_FAILED, JOB_STATUS_CANCELED}:
+        return {
+            "status": "ok",
+            "job": job,
+        }
+
+    updated_job = request_video_job_cancel(job_id)
+    terminate_job_processes(job_id)
+
+    settings = job.get("settings") if isinstance(job.get("settings"), dict) else {}
+    llm_model_name = settings.get("llm_model_name")
+
+    if settings.get("processing_mode") == "llm" and llm_model_name:
+        unload_ollama_model(
+            model_name=str(llm_model_name),
+            base_url=get_settings().ollama_base_url,
+        )
+
+    if job.get("status") == JOB_STATUS_PENDING:
+        mark_job_canceled(job_id)
+
+    return {
+        "status": "ok",
+        "job": get_video_job(job_id) or updated_job,
     }
 
 

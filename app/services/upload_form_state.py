@@ -19,12 +19,32 @@ DEFAULT_UPLOAD_SETTINGS: dict[str, Any] = {
     "llm_clip_duration_min_seconds": 20,
     "llm_clip_duration_max_seconds": 60,
     "llm_clip_count_enabled": False,
-    "llm_clip_count": 3,
+    "llm_clip_count": 0,
     "trim_mode": "no_trim",
     "trim_start_seconds": None,
     "trim_end_seconds": None,
     "trim_ranges": [],
     "video_layout_preset": "vertical_crop_center",
+    "mirror_enabled": False,
+    "grain_enabled": False,
+    "grain_strength_percent": 0,
+    "speed_variation_enabled": False,
+    "speed_variation_strength_percent": 0,
+    "watermark_enabled": False,
+    "watermark_size_percent": 14,
+    "watermark_position": "top_right",
+    "watermark_opacity_percent": 0,
+    "watermark_remove_background_enabled": False,
+    "watermark_background_color": "#ffffff",
+    "watermark_background_similarity_percent": 0,
+    "frame_headline_text": "",
+    "frame_headline_font_family": "Arial",
+    "frame_headline_font_style": "bold",
+    "frame_headline_font_color": "#ffffff",
+    "frame_headline_outline_enabled": False,
+    "frame_headline_outline_color": "#000000",
+    "frame_headline_outline_width": 0,
+    "frame_headline_font_size": 58,
     "subtitle_mode": "off",
     "subtitle_font_family": "Arial",
     "subtitle_font_style": "bold",
@@ -43,6 +63,8 @@ DEFAULT_UPLOAD_SETTINGS: dict[str, Any] = {
 ANIMATION_STYLE_ALIASES = {
     "word_by_word": "word_sequence",
     "word_jump": "word_sequence_jump",
+    "single_word": "word_sequence",
+    "single_word_jump": "word_sequence_jump",
 }
 
 
@@ -72,6 +94,22 @@ def parse_bool(value: Any) -> bool:
         return value.strip().lower() in {"1", "true", "yes", "on"}
 
     return bool(value)
+
+
+def normalize_hex_color(value: Any, fallback: str) -> str:
+    color = str(value or fallback).strip()
+
+    if not color.startswith("#"):
+        color = f"#{color}"
+
+    hex_part = color[1:]
+
+    if len(hex_part) != 6 or any(
+        char not in "0123456789abcdefABCDEF" for char in hex_part
+    ):
+        return fallback
+
+    return f"#{hex_part.lower()}"
 
 
 def normalize_trim_ranges(settings: dict[str, Any]) -> list[dict[str, float]]:
@@ -115,6 +153,7 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
     if not isinstance(settings, dict):
         settings = {}
 
+    raw_settings = settings
     normalized = {
         **DEFAULT_UPLOAD_SETTINGS,
         **settings,
@@ -122,6 +161,16 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
 
     normalized["subtitle_animation_style"] = normalize_animation_style(
         normalized.get("subtitle_animation_style")
+    )
+    subtitle_max_words = parse_float_or_none(
+        normalized.get("subtitle_max_words_on_screen")
+    )
+
+    if subtitle_max_words is None or subtitle_max_words < 1:
+        subtitle_max_words = DEFAULT_UPLOAD_SETTINGS["subtitle_max_words_on_screen"]
+
+    normalized["subtitle_max_words_on_screen"] = int(
+        min(12, max(1, subtitle_max_words))
     )
     min_duration = parse_float_or_none(
         normalized.get("llm_clip_duration_min_seconds")
@@ -141,16 +190,18 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
 
     normalized["llm_clip_duration_min_seconds"] = min_duration
     normalized["llm_clip_duration_max_seconds"] = max_duration
-    normalized["llm_clip_count_enabled"] = parse_bool(
-        normalized.get("llm_clip_count_enabled")
-    )
+    legacy_clip_count_enabled = parse_bool(normalized.get("llm_clip_count_enabled"))
 
     clip_count = parse_float_or_none(normalized.get("llm_clip_count"))
 
-    if clip_count is None or clip_count < 1:
+    if clip_count is None or clip_count < 0:
         clip_count = DEFAULT_UPLOAD_SETTINGS["llm_clip_count"]
 
     normalized["llm_clip_count"] = int(clip_count)
+    if "llm_clip_count_enabled" in raw_settings and not legacy_clip_count_enabled:
+        normalized["llm_clip_count"] = 0
+
+    normalized["llm_clip_count_enabled"] = normalized["llm_clip_count"] > 0
 
     trim_ranges = normalize_trim_ranges(normalized)
 
@@ -158,6 +209,143 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
         trim_ranges = []
 
     normalized["trim_ranges"] = trim_ranges
+    normalized["mirror_enabled"] = parse_bool(normalized.get("mirror_enabled"))
+    legacy_grain_enabled = parse_bool(normalized.get("grain_enabled"))
+
+    grain_strength = parse_float_or_none(normalized.get("grain_strength_percent"))
+
+    if grain_strength is None:
+        grain_strength = DEFAULT_UPLOAD_SETTINGS["grain_strength_percent"]
+
+    if "grain_enabled" in raw_settings and not legacy_grain_enabled:
+        grain_strength = 0
+
+    normalized["grain_strength_percent"] = int(min(100, max(0, grain_strength)))
+    normalized["grain_enabled"] = normalized["grain_strength_percent"] > 0
+    legacy_speed_variation_enabled = parse_bool(
+        normalized.get("speed_variation_enabled")
+    )
+
+    speed_strength = parse_float_or_none(
+        normalized.get("speed_variation_strength_percent")
+    )
+
+    if speed_strength is None:
+        speed_strength = DEFAULT_UPLOAD_SETTINGS["speed_variation_strength_percent"]
+
+    if "speed_variation_enabled" in raw_settings and not legacy_speed_variation_enabled:
+        speed_strength = 0
+
+    normalized["speed_variation_strength_percent"] = int(
+        min(100, max(0, speed_strength))
+    )
+    normalized["speed_variation_enabled"] = (
+        normalized["speed_variation_strength_percent"] > 0
+    )
+    normalized["watermark_enabled"] = parse_bool(normalized.get("watermark_enabled"))
+
+    watermark_size = parse_float_or_none(normalized.get("watermark_size_percent"))
+
+    if watermark_size is None:
+        watermark_size = DEFAULT_UPLOAD_SETTINGS["watermark_size_percent"]
+
+    normalized["watermark_size_percent"] = int(min(60, max(1, watermark_size)))
+
+    if normalized.get("watermark_position") not in {
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+    }:
+        normalized["watermark_position"] = DEFAULT_UPLOAD_SETTINGS[
+            "watermark_position"
+        ]
+
+    watermark_opacity = parse_float_or_none(
+        normalized.get("watermark_opacity_percent")
+    )
+
+    if watermark_opacity is None:
+        watermark_opacity = DEFAULT_UPLOAD_SETTINGS["watermark_opacity_percent"]
+
+    normalized["watermark_opacity_percent"] = int(
+        min(100, max(0, watermark_opacity))
+    )
+    legacy_watermark_remove_background_enabled = parse_bool(
+        normalized.get("watermark_remove_background_enabled")
+    )
+    normalized["watermark_background_color"] = normalize_hex_color(
+        normalized.get("watermark_background_color"),
+        DEFAULT_UPLOAD_SETTINGS["watermark_background_color"],
+    )
+
+    watermark_background_similarity = parse_float_or_none(
+        normalized.get("watermark_background_similarity_percent")
+    )
+
+    if watermark_background_similarity is None:
+        watermark_background_similarity = DEFAULT_UPLOAD_SETTINGS[
+            "watermark_background_similarity_percent"
+        ]
+
+    if (
+        "watermark_remove_background_enabled" in raw_settings
+        and not legacy_watermark_remove_background_enabled
+    ):
+        watermark_background_similarity = 0
+
+    normalized["watermark_background_similarity_percent"] = int(
+        min(100, max(0, watermark_background_similarity))
+    )
+    normalized["watermark_remove_background_enabled"] = (
+        normalized["watermark_background_similarity_percent"] > 0
+    )
+
+    legacy_frame_headline_outline_enabled = parse_bool(
+        normalized.get("frame_headline_outline_enabled")
+    )
+
+    outline_width = parse_float_or_none(normalized.get("frame_headline_outline_width"))
+
+    if outline_width is None or outline_width < 0:
+        outline_width = DEFAULT_UPLOAD_SETTINGS["frame_headline_outline_width"]
+
+    if (
+        "frame_headline_outline_enabled" in raw_settings
+        and not legacy_frame_headline_outline_enabled
+    ):
+        outline_width = 0
+
+    normalized["frame_headline_outline_width"] = int(outline_width)
+    normalized["frame_headline_outline_enabled"] = (
+        normalized["frame_headline_outline_width"] > 0
+    )
+
+    font_size = parse_float_or_none(normalized.get("frame_headline_font_size"))
+
+    if font_size is None or font_size < 16:
+        font_size = DEFAULT_UPLOAD_SETTINGS["frame_headline_font_size"]
+
+    normalized["frame_headline_font_size"] = int(font_size)
+    legacy_subtitle_outline_enabled = parse_bool(
+        normalized.get("subtitle_outline_enabled")
+    )
+
+    subtitle_outline_width = parse_float_or_none(
+        normalized.get("subtitle_outline_width")
+    )
+
+    if subtitle_outline_width is None or subtitle_outline_width < 0:
+        subtitle_outline_width = DEFAULT_UPLOAD_SETTINGS["subtitle_outline_width"]
+
+    if (
+        "subtitle_outline_enabled" in raw_settings
+        and not legacy_subtitle_outline_enabled
+    ):
+        subtitle_outline_width = 0
+
+    normalized["subtitle_outline_width"] = int(subtitle_outline_width)
+    normalized["subtitle_outline_enabled"] = normalized["subtitle_outline_width"] > 0
 
     first_range = trim_ranges[0] if trim_ranges else None
     normalized["trim_start_seconds"] = (
@@ -262,7 +450,12 @@ def load_upload_profiles_state() -> dict[str, Any]:
     except (json.JSONDecodeError, OSError):
         return normalize_profiles_state(None)
 
-    return normalize_profiles_state(saved_state)
+    normalized_state = normalize_profiles_state(saved_state)
+
+    if normalized_state != saved_state:
+        save_upload_profiles_state(normalized_state)
+
+    return normalized_state
 
 
 def save_upload_profiles_state(state: dict[str, Any]) -> None:
@@ -345,6 +538,27 @@ def create_upload_profile(
     save_upload_profiles_state(state)
 
     return profile
+
+
+def update_upload_profile_settings(
+    profile_id: str,
+    settings: dict[str, Any] | None,
+) -> dict[str, Any]:
+    normalized_profile_id = str(profile_id or "").strip()
+
+    if not normalized_profile_id:
+        raise ValueError("Profile id must not be empty")
+
+    state = load_upload_profiles_state()
+
+    for profile in state["profiles"]:
+        if profile["id"] == normalized_profile_id:
+            profile["settings"] = normalize_upload_settings(settings)
+            state["selected_profile_id"] = profile["id"]
+            save_upload_profiles_state(state)
+            return state
+
+    raise ValueError("Profile not found")
 
 
 def delete_upload_profile(profile_id: str) -> dict[str, Any]:

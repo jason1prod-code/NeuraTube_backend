@@ -124,21 +124,13 @@
                 >
             </div>
 
-            <div class="form-group" id="llm_clip_count_enabled_group">
-                <label for="llm_clip_count_enabled">Количество фрагментов</label>
-                <select id="llm_clip_count_enabled" name="llm_clip_count_enabled" disabled>
-                    <option value="false" {% if not upload_settings.llm_clip_count_enabled %}selected{% endif %}>Не задавать</option>
-                    <option value="true" {% if upload_settings.llm_clip_count_enabled %}selected{% endif %}>Задать точно</option>
-                </select>
-            </div>
-
             <div class="form-group" id="llm_clip_count_group">
-                <label for="llm_clip_count">Фрагментов, шт.</label>
+                <label for="llm_clip_count">Фрагментов, шт. (0 = нейросеть решает)</label>
                 <input
                     type="number"
                     id="llm_clip_count"
                     name="llm_clip_count"
-                    min="1"
+                    min="0"
                     step="1"
                     value="{{ upload_settings.llm_clip_count }}"
                     disabled
@@ -160,13 +152,125 @@
                     <option value="vertical_crop_center" {% if upload_settings.video_layout_preset == "vertical_crop_center" %}selected{% endif %}>Shorts 9:16 — центр кадра</option>
                     <option value="vertical_blur_background" {% if upload_settings.video_layout_preset == "vertical_blur_background" %}selected{% endif %}>Shorts 9:16 — размытый фон</option>
                     <option value="vertical_reaction_split" {% if upload_settings.video_layout_preset == "vertical_reaction_split" %}selected{% endif %}>Shorts 9:16 — реакция</option>
+                    <option value="vertical_reaction_wide_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_split" %}selected{% endif %}>Shorts 9:16 — реакция, широкое видео</option>
+                    <option value="vertical_reaction_wide_text_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_text_split" %}selected{% endif %}>Shorts 9:16 — реакция, текст сверху</option>
+                    <option value="vertical_reaction_wide_text_main_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_text_main_split" %}selected{% endif %}>Shorts 9:16 — реакция, текст сверху, видео больше</option>
                     <option value="original_aspect" {% if upload_settings.video_layout_preset == "original_aspect" %}selected{% endif %}>Оригинальный формат</option>
                 </select>
+            </div>
+
+            <div class="form-group">
+                <label for="mirror_enabled">Отзеркаливание</label>
+                <select id="mirror_enabled" name="mirror_enabled">
+                    <option value="false" {% if not upload_settings.mirror_enabled %}selected{% endif %}>Выкл</option>
+                    <option value="true" {% if upload_settings.mirror_enabled %}selected{% endif %}>Вкл</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="grain_strength_group">
+                <label for="grain_strength_percent">Сила зернистости, % (0 = выкл)</label>
+                <input type="number" id="grain_strength_percent" name="grain_strength_percent" min="0" max="100" step="1" value="{{ upload_settings.grain_strength_percent }}">
+            </div>
+
+            <div class="form-group" id="speed_variation_strength_group">
+                <label for="speed_variation_strength_percent">Сила изменения скорости, % (0 = выкл)</label>
+                <input type="number" id="speed_variation_strength_percent" name="speed_variation_strength_percent" min="0" max="100" step="1" value="{{ upload_settings.speed_variation_strength_percent }}">
+            </div>
+
+            <div class="form-group form-group-full" id="watermark_image_group">
+                <label for="watermark_image_file">Фото вотермарки (пусто = выкл)</label>
+                <input type="file" id="watermark_image_file" name="watermark_image_file" accept="image/*">
+            </div>
+
+            <div class="form-group" id="watermark_size_group">
+                <label for="watermark_size_percent">Размер вотермарки, %</label>
+                <input type="number" id="watermark_size_percent" name="watermark_size_percent" min="1" max="60" step="1" value="{{ upload_settings.watermark_size_percent }}">
+            </div>
+
+            <div class="form-group" id="watermark_position_group">
+                <label for="watermark_position">Позиция вотермарки</label>
+                <select id="watermark_position" name="watermark_position">
+                    <option value="top_left" {% if upload_settings.watermark_position == "top_left" %}selected{% endif %}>Сверху слева</option>
+                    <option value="top_right" {% if upload_settings.watermark_position == "top_right" %}selected{% endif %}>Сверху справа</option>
+                    <option value="bottom_left" {% if upload_settings.watermark_position == "bottom_left" %}selected{% endif %}>Снизу слева</option>
+                    <option value="bottom_right" {% if upload_settings.watermark_position == "bottom_right" %}selected{% endif %}>Снизу справа</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="watermark_opacity_group">
+                <label for="watermark_opacity_percent">Прозрачность вотермарки, %</label>
+                <input type="number" id="watermark_opacity_percent" name="watermark_opacity_percent" min="0" max="100" step="1" value="{{ upload_settings.watermark_opacity_percent }}">
+            </div>
+
+            <div class="form-group" id="watermark_background_color_group">
+                <label for="watermark_background_color">Цвет фона вотермарки</label>
+                <input type="color" id="watermark_background_color" name="watermark_background_color" value="{{ upload_settings.watermark_background_color }}">
+            </div>
+
+            <div class="form-group" id="watermark_background_similarity_group">
+                <label for="watermark_background_similarity_percent">Допуск удаления фона, % (0 = выкл)</label>
+                <input type="number" id="watermark_background_similarity_percent" name="watermark_background_similarity_percent" min="0" max="100" step="1" value="{{ upload_settings.watermark_background_similarity_percent }}">
             </div>
 
             <div class="form-group form-group-full" id="reaction_video_group">
                 <label for="reaction_video_file">Видео реакции</label>
                 <input type="file" id="reaction_video_file" name="reaction_video_file" accept="video/*" disabled>
+            </div>
+
+            <div class="form-group form-group-full" id="frame_headline_text_group">
+                <label for="frame_headline_text">Текст сверху</label>
+                <textarea
+                    id="frame_headline_text"
+                    name="frame_headline_text"
+                    rows="4"
+                    disabled
+                >{{ upload_settings.frame_headline_text or "" }}</textarea>
+            </div>
+
+            <div class="form-group" id="frame_headline_font_color_group">
+                <label for="frame_headline_font_color">Цвет текста сверху</label>
+                <input data-frame-headline-field type="color" id="frame_headline_font_color" name="frame_headline_font_color" value="{{ upload_settings.frame_headline_font_color }}">
+            </div>
+
+            <div class="form-group" id="frame_headline_font_family_group">
+                <label for="frame_headline_font_family">Шрифт текста сверху</label>
+                <select data-frame-headline-field id="frame_headline_font_family" name="frame_headline_font_family">
+                    <option value="Arial" {% if upload_settings.frame_headline_font_family == "Arial" %}selected{% endif %}>Arial</option>
+                    <option value="Arial Black" {% if upload_settings.frame_headline_font_family == "Arial Black" %}selected{% endif %}>Arial Black</option>
+                    <option value="Impact" {% if upload_settings.frame_headline_font_family == "Impact" %}selected{% endif %}>Impact</option>
+                    <option value="Segoe UI" {% if upload_settings.frame_headline_font_family == "Segoe UI" %}selected{% endif %}>Segoe UI</option>
+                    <option value="Tahoma" {% if upload_settings.frame_headline_font_family == "Tahoma" %}selected{% endif %}>Tahoma</option>
+                    <option value="Verdana" {% if upload_settings.frame_headline_font_family == "Verdana" %}selected{% endif %}>Verdana</option>
+                    <option value="Trebuchet MS" {% if upload_settings.frame_headline_font_family == "Trebuchet MS" %}selected{% endif %}>Trebuchet MS</option>
+                    <option value="Georgia" {% if upload_settings.frame_headline_font_family == "Georgia" %}selected{% endif %}>Georgia</option>
+                    <option value="Times New Roman" {% if upload_settings.frame_headline_font_family == "Times New Roman" %}selected{% endif %}>Times New Roman</option>
+                    <option value="Courier New" {% if upload_settings.frame_headline_font_family == "Courier New" %}selected{% endif %}>Courier New</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="frame_headline_font_style_group">
+                <label for="frame_headline_font_style">Начертание текста сверху</label>
+                <select data-frame-headline-field id="frame_headline_font_style" name="frame_headline_font_style">
+                    <option value="bold" {% if upload_settings.frame_headline_font_style == "bold" %}selected{% endif %}>Жирный</option>
+                    <option value="regular" {% if upload_settings.frame_headline_font_style == "regular" %}selected{% endif %}>Обычный</option>
+                    <option value="uppercase" {% if upload_settings.frame_headline_font_style == "uppercase" %}selected{% endif %}>Капсом</option>
+                    <option value="subtitle_pop" {% if upload_settings.frame_headline_font_style == "subtitle_pop" %}selected{% endif %}>Shorts pop-style</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="frame_headline_font_size_group">
+                <label for="frame_headline_font_size">Размер текста сверху</label>
+                <input data-frame-headline-field type="number" id="frame_headline_font_size" name="frame_headline_font_size" min="16" max="220" step="1" value="{{ upload_settings.frame_headline_font_size }}">
+            </div>
+
+            <div class="form-group" id="frame_headline_outline_color_group">
+                <label for="frame_headline_outline_color">Цвет контура сверху</label>
+                <input data-frame-headline-outline-field type="color" id="frame_headline_outline_color" name="frame_headline_outline_color" value="{{ upload_settings.frame_headline_outline_color }}">
+            </div>
+
+            <div class="form-group" id="frame_headline_outline_width_group">
+                <label for="frame_headline_outline_width">Размер контура сверху (0 = выкл)</label>
+                <input data-frame-headline-outline-field type="number" id="frame_headline_outline_width" name="frame_headline_outline_width" min="0" max="32" step="1" value="{{ upload_settings.frame_headline_outline_width }}">
             </div>
         </div>
 
@@ -197,6 +301,15 @@
 
         <div id="subtitle_settings" class="subtitle-settings is-disabled">
             <div class="form-grid">
+                <div class="form-group">
+                    <label for="subtitle_animation_style">Стиль анимации</label>
+                    <select data-subtitle-field id="subtitle_animation_style" name="subtitle_animation_style">
+                        <option value="all_at_once" {% if upload_settings.subtitle_animation_style == "all_at_once" %}selected{% endif %}>Весь текст сразу</option>
+                        <option value="word_sequence" {% if upload_settings.subtitle_animation_style == "word_sequence" %}selected{% endif %}>Фраза по словам</option>
+                        <option value="word_sequence_jump" {% if upload_settings.subtitle_animation_style == "word_sequence_jump" %}selected{% endif %}>Фраза по словам, прыгающие слова</option>
+                    </select>
+                </div>
+
                 <div class="form-group">
                     <label for="subtitle_font_color">Цвет текста</label>
                     <input data-subtitle-field type="color" id="subtitle_font_color" name="subtitle_font_color" value="{{ upload_settings.subtitle_font_color }}">
@@ -238,21 +351,13 @@
                     <input data-subtitle-field type="number" id="subtitle_max_words_on_screen" name="subtitle_max_words_on_screen" min="1" max="12" step="1" value="{{ upload_settings.subtitle_max_words_on_screen }}">
                 </div>
 
-                <div class="form-group">
-                    <label for="subtitle_outline_enabled">Контур</label>
-                    <select data-subtitle-field id="subtitle_outline_enabled" name="subtitle_outline_enabled">
-                        <option value="true" {% if upload_settings.subtitle_outline_enabled %}selected{% endif %}>Включить контур</option>
-                        <option value="false" {% if not upload_settings.subtitle_outline_enabled %}selected{% endif %}>Без контура</option>
-                    </select>
-                </div>
-
                 <div class="form-group" id="subtitle_outline_color_group">
                     <label for="subtitle_outline_color">Цвет контура</label>
                     <input data-subtitle-outline-field type="color" id="subtitle_outline_color" name="subtitle_outline_color" value="{{ upload_settings.subtitle_outline_color }}">
                 </div>
 
                 <div class="form-group" id="subtitle_outline_width_group">
-                    <label for="subtitle_outline_width">Размер контура</label>
+                    <label for="subtitle_outline_width">Размер контура (0 = выкл)</label>
                     <input data-subtitle-outline-field type="number" id="subtitle_outline_width" name="subtitle_outline_width" min="0" max="32" step="1" value="{{ upload_settings.subtitle_outline_width }}">
                 </div>
 
@@ -264,17 +369,6 @@
                         <option value="three_quarters_top" {% if upload_settings.subtitle_position == "three_quarters_top" %}selected{% endif %}>3/4 сверху</option>
                         <option value="half_bottom" {% if upload_settings.subtitle_position == "half_bottom" %}selected{% endif %}>1/2 снизу</option>
                         <option value="half_top" {% if upload_settings.subtitle_position == "half_top" %}selected{% endif %}>1/2 сверху</option>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="subtitle_animation_style">Стиль анимации</label>
-                    <select data-subtitle-field id="subtitle_animation_style" name="subtitle_animation_style">
-                        <option value="all_at_once" {% if upload_settings.subtitle_animation_style == "all_at_once" %}selected{% endif %}>Весь текст сразу</option>
-                        <option value="word_sequence" {% if upload_settings.subtitle_animation_style == "word_sequence" %}selected{% endif %}>Фраза по словам</option>
-                        <option value="word_sequence_jump" {% if upload_settings.subtitle_animation_style == "word_sequence_jump" %}selected{% endif %}>Фраза по словам, прыгающие слова</option>
-                        <option value="single_word" {% if upload_settings.subtitle_animation_style == "single_word" %}selected{% endif %}>По одному слову</option>
-                        <option value="single_word_jump" {% if upload_settings.subtitle_animation_style == "single_word_jump" %}selected{% endif %}>По одному слову, прыгающие слова</option>
                     </select>
                 </div>
 
@@ -300,17 +394,28 @@
             <h2>Результат</h2>
         </div>
 
-        <div class="actions">
-            <button id="start_button" type="submit">Начать обработку</button>
-            <button id="transcribe_button" type="button" class="secondary-button">Транскрипция</button>
+        <div class="result-actions">
+            <div class="result-action-row">
+                <span class="result-action-label">Видео</span>
+                <div class="actions">
+                    <button id="start_button" type="submit">Собрать видео</button>
+                    <button id="cancel_pipeline_button" type="button" class="danger-secondary-button is-hidden">Остановить</button>
+                    <a id="download_button" class="download-button is-disabled" href="#" aria-disabled="true">
+                        Скачать ZIP
+                    </a>
+                </div>
+            </div>
 
-            <a id="download_button" class="download-button is-disabled" href="#" aria-disabled="true">
-                Скачать архив
-            </a>
-
-            <a id="transcript_download_button" class="download-button is-disabled" href="#" aria-disabled="true">
-                Скачать транскрипцию
-            </a>
+            <div class="result-action-row">
+                <span class="result-action-label">Транскрипция</span>
+                <div class="actions">
+                    <button id="transcribe_button" type="button" class="secondary-button">Получить</button>
+                    <button id="cancel_transcript_button" type="button" class="danger-secondary-button is-hidden">Остановить</button>
+                    <a id="transcript_download_button" class="download-button is-disabled" href="#" aria-disabled="true">
+                        Скачать ZIP
+                    </a>
+                </div>
+            </div>
         </div>
     </section>
 </form>
@@ -348,9 +453,7 @@
     const llmClipDurationMaxInput = document.getElementById("llm_clip_duration_max_seconds");
     const llmClipDurationMinGroup = document.getElementById("llm_clip_duration_min_group");
     const llmClipDurationMaxGroup = document.getElementById("llm_clip_duration_max_group");
-    const llmClipCountEnabledSelect = document.getElementById("llm_clip_count_enabled");
     const llmClipCountInput = document.getElementById("llm_clip_count");
-    const llmClipCountEnabledGroup = document.getElementById("llm_clip_count_enabled_group");
     const llmClipCountGroup = document.getElementById("llm_clip_count_group");
 
     const trimGroup = document.getElementById("trim_group");
@@ -362,7 +465,8 @@
     const subtitleModeSelect = document.getElementById("subtitle_mode");
     const subtitleSettings = document.getElementById("subtitle_settings");
     const subtitleFields = document.querySelectorAll("[data-subtitle-field]");
-    const subtitleOutlineSelect = document.getElementById("subtitle_outline_enabled");
+    const subtitleMaxWordsInput = document.getElementById("subtitle_max_words_on_screen");
+    const subtitleMaxWordsGroup = subtitleMaxWordsInput.closest(".form-group");
     const subtitleOutlineFields = document.querySelectorAll("[data-subtitle-outline-field]");
     const subtitleOutlineColorGroup = document.getElementById("subtitle_outline_color_group");
     const subtitleOutlineWidthGroup = document.getElementById("subtitle_outline_width_group");
@@ -373,10 +477,42 @@
     const form = document.getElementById("pipeline_form");
     const sourceVideoInput = document.getElementById("source_video_file");
     const videoLayoutSelect = document.getElementById("video_layout_preset");
+    const mirrorEnabledSelect = document.getElementById("mirror_enabled");
+    const grainStrengthInput = document.getElementById("grain_strength_percent");
+    const grainStrengthGroup = document.getElementById("grain_strength_group");
+    const speedVariationStrengthInput = document.getElementById("speed_variation_strength_percent");
+    const speedVariationStrengthGroup = document.getElementById("speed_variation_strength_group");
+    const watermarkImageInput = document.getElementById("watermark_image_file");
+    const watermarkImageGroup = document.getElementById("watermark_image_group");
+    const watermarkSizeInput = document.getElementById("watermark_size_percent");
+    const watermarkSizeGroup = document.getElementById("watermark_size_group");
+    const watermarkPositionSelect = document.getElementById("watermark_position");
+    const watermarkPositionGroup = document.getElementById("watermark_position_group");
+    const watermarkOpacityInput = document.getElementById("watermark_opacity_percent");
+    const watermarkOpacityGroup = document.getElementById("watermark_opacity_group");
+    const watermarkBackgroundColorInput = document.getElementById("watermark_background_color");
+    const watermarkBackgroundColorGroup = document.getElementById("watermark_background_color_group");
+    const watermarkBackgroundSimilarityInput = document.getElementById("watermark_background_similarity_percent");
+    const watermarkBackgroundSimilarityGroup = document.getElementById("watermark_background_similarity_group");
     const reactionVideoGroup = document.getElementById("reaction_video_group");
     const reactionVideoInput = document.getElementById("reaction_video_file");
+    const frameHeadlineTextInput = document.getElementById("frame_headline_text");
+    const frameHeadlineTextGroup = document.getElementById("frame_headline_text_group");
+    const frameHeadlineFields = document.querySelectorAll("[data-frame-headline-field]");
+    const frameHeadlineOutlineFields = document.querySelectorAll("[data-frame-headline-outline-field]");
+    const frameHeadlineGroups = [
+        frameHeadlineTextGroup,
+        document.getElementById("frame_headline_font_color_group"),
+        document.getElementById("frame_headline_font_family_group"),
+        document.getElementById("frame_headline_font_style_group"),
+        document.getElementById("frame_headline_font_size_group"),
+        document.getElementById("frame_headline_outline_color_group"),
+        document.getElementById("frame_headline_outline_width_group")
+    ];
     const startButton = document.getElementById("start_button");
+    const cancelPipelineButton = document.getElementById("cancel_pipeline_button");
     const transcribeButton = document.getElementById("transcribe_button");
+    const cancelTranscriptButton = document.getElementById("cancel_transcript_button");
     const downloadButton = document.getElementById("download_button");
     const transcriptDownloadButton = document.getElementById("transcript_download_button");
 
@@ -386,6 +522,10 @@
     const resultMessage = document.getElementById("result_message");
 
     const pollTimers = new Map();
+    const activeJobIds = {
+        pipeline: null,
+        transcript: null
+    };
     const activeJobStorageKeys = {
         pipeline: "neuratube_active_pipeline_job_id",
         transcript: "neuratube_active_transcript_job_id"
@@ -404,7 +544,13 @@
         }
 
         try {
-            return window.localStorage.getItem(storageKey);
+            const jobId = window.localStorage.getItem(storageKey);
+
+            if (jobId) {
+                activeJobIds[kind] = jobId;
+            }
+
+            return jobId;
         } catch {
             return null;
         }
@@ -417,6 +563,8 @@
             return;
         }
 
+        activeJobIds[kind] = jobId;
+
         try {
             window.localStorage.setItem(storageKey, jobId);
         } catch {
@@ -428,6 +576,10 @@
 
         if (!storageKey) {
             return;
+        }
+
+        if (!jobId || activeJobIds[kind] === jobId) {
+            activeJobIds[kind] = null;
         }
 
         try {
@@ -593,18 +745,38 @@
             llm_system_prompt: modeSelect.value === "llm" ? llmSystemPromptInput.value : "",
             llm_clip_duration_min_seconds: Number(llmClipDurationMinInput.value || 20),
             llm_clip_duration_max_seconds: Number(llmClipDurationMaxInput.value || 60),
-            llm_clip_count_enabled: llmClipCountEnabledSelect.value === "true",
-            llm_clip_count: Number(llmClipCountInput.value || 3),
+            llm_clip_count_enabled: Number(llmClipCountInput.value || 0) > 0,
+            llm_clip_count: Number(llmClipCountInput.value || 0),
             trim_mode: trimModeSelect.value,
             trim_start_seconds: firstRange ? firstRange.start_seconds : null,
             trim_end_seconds: firstRange ? firstRange.end_seconds : null,
             trim_ranges: trimRanges,
             video_layout_preset: videoLayoutSelect.value,
+            mirror_enabled: mirrorEnabledSelect.value === "true",
+            grain_enabled: Number(grainStrengthInput.value || 0) > 0,
+            grain_strength_percent: Number(grainStrengthInput.value || 0),
+            speed_variation_enabled: Number(speedVariationStrengthInput.value || 0) > 0,
+            speed_variation_strength_percent: Number(speedVariationStrengthInput.value || 0),
+            watermark_enabled: watermarkImageInput.files.length > 0,
+            watermark_size_percent: Number(watermarkSizeInput.value || 14),
+            watermark_position: watermarkPositionSelect.value,
+            watermark_opacity_percent: Number(watermarkOpacityInput.value || 0),
+            watermark_remove_background_enabled: Number(watermarkBackgroundSimilarityInput.value || 0) > 0,
+            watermark_background_color: watermarkBackgroundColorInput.value,
+            watermark_background_similarity_percent: Number(watermarkBackgroundSimilarityInput.value || 0),
+            frame_headline_text: frameHeadlineTextInput.value,
+            frame_headline_font_family: document.getElementById("frame_headline_font_family").value,
+            frame_headline_font_style: document.getElementById("frame_headline_font_style").value,
+            frame_headline_font_color: document.getElementById("frame_headline_font_color").value,
+            frame_headline_outline_enabled: Number(document.getElementById("frame_headline_outline_width").value || 0) > 0,
+            frame_headline_outline_color: document.getElementById("frame_headline_outline_color").value,
+            frame_headline_outline_width: Number(document.getElementById("frame_headline_outline_width").value || 0),
+            frame_headline_font_size: Number(document.getElementById("frame_headline_font_size").value || 58),
             subtitle_mode: subtitleModeSelect.value,
             subtitle_font_family: document.getElementById("subtitle_font_family").value,
             subtitle_font_style: document.getElementById("subtitle_font_style").value,
             subtitle_font_color: document.getElementById("subtitle_font_color").value,
-            subtitle_outline_enabled: subtitleOutlineSelect.value === "true",
+            subtitle_outline_enabled: Number(document.getElementById("subtitle_outline_width").value || 0) > 0,
             subtitle_outline_color: document.getElementById("subtitle_outline_color").value,
             subtitle_outline_width: Number(document.getElementById("subtitle_outline_width").value || 0),
             subtitle_font_size: Number(document.getElementById("subtitle_font_size").value || 64),
@@ -625,15 +797,28 @@
         setFieldValue("llm_system_prompt", settings.llm_system_prompt);
         setFieldValue("llm_clip_duration_min_seconds", settings.llm_clip_duration_min_seconds);
         setFieldValue("llm_clip_duration_max_seconds", settings.llm_clip_duration_max_seconds);
-        setFieldValue("llm_clip_count_enabled", settings.llm_clip_count_enabled ? "true" : "false");
-        setFieldValue("llm_clip_count", settings.llm_clip_count);
+        setFieldValue("llm_clip_count", settings.llm_clip_count_enabled ? settings.llm_clip_count : 0);
         setFieldValue("trim_mode", settings.trim_mode);
         setFieldValue("video_layout_preset", settings.video_layout_preset);
+        setBooleanSelectValue("mirror_enabled", settings.mirror_enabled);
+        setFieldValue("grain_strength_percent", settings.grain_strength_percent);
+        setFieldValue("speed_variation_strength_percent", settings.speed_variation_strength_percent);
+        setFieldValue("watermark_size_percent", settings.watermark_size_percent);
+        setFieldValue("watermark_position", settings.watermark_position);
+        setFieldValue("watermark_opacity_percent", settings.watermark_opacity_percent);
+        setFieldValue("watermark_background_color", settings.watermark_background_color);
+        setFieldValue("watermark_background_similarity_percent", settings.watermark_background_similarity_percent);
+        setFieldValue("frame_headline_text", settings.frame_headline_text);
+        setFieldValue("frame_headline_font_family", settings.frame_headline_font_family);
+        setFieldValue("frame_headline_font_style", settings.frame_headline_font_style);
+        setFieldValue("frame_headline_font_color", settings.frame_headline_font_color);
+        setFieldValue("frame_headline_outline_color", settings.frame_headline_outline_color);
+        setFieldValue("frame_headline_outline_width", settings.frame_headline_outline_width);
+        setFieldValue("frame_headline_font_size", settings.frame_headline_font_size);
         setFieldValue("subtitle_mode", settings.subtitle_mode);
         setFieldValue("subtitle_font_family", settings.subtitle_font_family);
         setFieldValue("subtitle_font_style", settings.subtitle_font_style);
         setFieldValue("subtitle_font_color", settings.subtitle_font_color);
-        setBooleanSelectValue("subtitle_outline_enabled", settings.subtitle_outline_enabled);
         setFieldValue("subtitle_outline_color", settings.subtitle_outline_color);
         setFieldValue("subtitle_outline_width", settings.subtitle_outline_width);
         setFieldValue("subtitle_font_size", settings.subtitle_font_size);
@@ -644,6 +829,7 @@
 
         renderTrimRanges(settings.trim_ranges || []);
         syncModeFields();
+        syncMontageEffectFields();
         syncVideoLayoutFields();
         syncSubtitleFields();
     }
@@ -652,7 +838,6 @@
         const isLlm = modeSelect.value === "llm";
         const isManual = modeSelect.value === "manual";
         const isManualTrim = isManual && trimModeSelect.value === "manual_range";
-        const exactClipCountEnabled = isLlm && llmClipCountEnabledSelect.value === "true";
 
         llmModelSelect.disabled = !isLlm || !hasChatModels;
         llmModelSelect.required = isLlm && hasChatModels;
@@ -663,14 +848,12 @@
         llmClipDurationMaxInput.disabled = !isLlm;
         llmClipDurationMinInput.required = isLlm;
         llmClipDurationMaxInput.required = isLlm;
-        llmClipCountEnabledSelect.disabled = !isLlm;
-        llmClipCountInput.disabled = !exactClipCountEnabled;
-        llmClipCountInput.required = exactClipCountEnabled;
+        llmClipCountInput.disabled = !isLlm;
+        llmClipCountInput.required = false;
         llmSystemPromptGroup.classList.toggle("is-disabled", !isLlm);
         llmClipDurationMinGroup.classList.toggle("is-disabled", !isLlm);
         llmClipDurationMaxGroup.classList.toggle("is-disabled", !isLlm);
-        llmClipCountEnabledGroup.classList.toggle("is-disabled", !isLlm);
-        llmClipCountGroup.classList.toggle("is-disabled", !exactClipCountEnabled);
+        llmClipCountGroup.classList.toggle("is-disabled", !isLlm);
 
         trimModeSelect.disabled = !isManual;
         trimGroup.classList.toggle("is-disabled", !isManual);
@@ -693,20 +876,63 @@
     }
 
     function syncVideoLayoutFields() {
-        const reactionLayoutEnabled = videoLayoutSelect.value === "vertical_reaction_split";
+        const reactionLayoutEnabled = [
+            "vertical_reaction_split",
+            "vertical_reaction_wide_split",
+            "vertical_reaction_wide_text_split",
+            "vertical_reaction_wide_text_main_split"
+        ].includes(videoLayoutSelect.value);
+        const headlineEnabled = [
+            "vertical_reaction_wide_text_split",
+            "vertical_reaction_wide_text_main_split"
+        ].includes(videoLayoutSelect.value);
 
         reactionVideoInput.disabled = !reactionLayoutEnabled;
         reactionVideoInput.required = reactionLayoutEnabled;
         reactionVideoGroup.classList.toggle("is-disabled", !reactionLayoutEnabled);
+
+        frameHeadlineTextInput.disabled = !headlineEnabled;
+        frameHeadlineTextInput.required = headlineEnabled;
+        frameHeadlineFields.forEach(function (field) {
+            field.disabled = !headlineEnabled;
+        });
+        frameHeadlineOutlineFields.forEach(function (field) {
+            field.disabled = !headlineEnabled;
+        });
+        frameHeadlineGroups.forEach(function (group) {
+            group.classList.toggle("is-disabled", !headlineEnabled);
+        });
+        document.getElementById("frame_headline_outline_color_group").classList.toggle("is-disabled", !headlineEnabled);
+        document.getElementById("frame_headline_outline_width_group").classList.toggle("is-disabled", !headlineEnabled);
+    }
+
+    function syncMontageEffectFields() {
+        grainStrengthInput.disabled = false;
+        speedVariationStrengthInput.disabled = false;
+        watermarkImageInput.disabled = false;
+        watermarkImageInput.required = false;
+        watermarkSizeInput.disabled = false;
+        watermarkPositionSelect.disabled = false;
+        watermarkOpacityInput.disabled = false;
+        watermarkBackgroundColorInput.disabled = false;
+        watermarkBackgroundSimilarityInput.disabled = false;
+
+        grainStrengthGroup.classList.remove("is-disabled");
+        speedVariationStrengthGroup.classList.remove("is-disabled");
+        watermarkImageGroup.classList.remove("is-disabled");
+        watermarkSizeGroup.classList.remove("is-disabled");
+        watermarkPositionGroup.classList.remove("is-disabled");
+        watermarkOpacityGroup.classList.remove("is-disabled");
+        watermarkBackgroundColorGroup.classList.remove("is-disabled");
+        watermarkBackgroundSimilarityGroup.classList.remove("is-disabled");
     }
 
     function animationUsesJump() {
-        return ["word_sequence_jump", "single_word_jump", "word_jump"].includes(subtitleAnimationSelect.value);
+        return ["word_sequence_jump", "word_jump"].includes(subtitleAnimationSelect.value);
     }
 
     function syncSubtitleFields() {
         const subtitlesEnabled = subtitleModeSelect.value === "burn_in";
-        const outlineEnabled = subtitleOutlineSelect.value === "true";
         const jumpEnabled = animationUsesJump();
 
         subtitleSettings.classList.toggle("is-disabled", !subtitlesEnabled);
@@ -715,16 +941,19 @@
             field.disabled = !subtitlesEnabled;
         });
 
+        subtitleMaxWordsInput.disabled = !subtitlesEnabled;
+        subtitleMaxWordsGroup.classList.toggle("is-disabled", !subtitlesEnabled);
+
         subtitleOutlineFields.forEach(function (field) {
-            field.disabled = !subtitlesEnabled || !outlineEnabled;
+            field.disabled = !subtitlesEnabled;
         });
 
         subtitleJumpFields.forEach(function (field) {
             field.disabled = !subtitlesEnabled || !jumpEnabled;
         });
 
-        subtitleOutlineColorGroup.classList.toggle("is-disabled", !subtitlesEnabled || !outlineEnabled);
-        subtitleOutlineWidthGroup.classList.toggle("is-disabled", !subtitlesEnabled || !outlineEnabled);
+        subtitleOutlineColorGroup.classList.toggle("is-disabled", !subtitlesEnabled);
+        subtitleOutlineWidthGroup.classList.toggle("is-disabled", !subtitlesEnabled);
         subtitleJumpScaleGroup.classList.toggle("is-disabled", !subtitlesEnabled || !jumpEnabled);
     }
 
@@ -746,14 +975,33 @@
         link.removeAttribute("aria-disabled");
     }
 
-    function setBusyState(kind, message) {
-        startButton.disabled = kind === "pipeline";
-        transcribeButton.disabled = kind === "transcript";
-
+    function setKindIdle(kind) {
         if (kind === "pipeline") {
-            startButton.textContent = "Обрабатываю...";
+            startButton.disabled = false;
+            startButton.textContent = "Собрать видео";
+            cancelPipelineButton.classList.add("is-hidden");
+            cancelPipelineButton.disabled = false;
+            cancelPipelineButton.textContent = "Остановить";
+        } else {
+            transcribeButton.disabled = false;
+            transcribeButton.textContent = "Получить";
+            cancelTranscriptButton.classList.add("is-hidden");
+            cancelTranscriptButton.disabled = false;
+            cancelTranscriptButton.textContent = "Остановить";
+        }
+    }
+
+    function setBusyState(kind, message) {
+        if (kind === "pipeline") {
+            startButton.disabled = true;
+            cancelPipelineButton.classList.remove("is-hidden");
+            cancelPipelineButton.disabled = false;
+            startButton.textContent = "Собираю...";
             disableDownload(downloadButton);
         } else {
+            transcribeButton.disabled = true;
+            cancelTranscriptButton.classList.remove("is-hidden");
+            cancelTranscriptButton.disabled = false;
             transcribeButton.textContent = "Распознаю...";
             disableDownload(transcriptDownloadButton);
         }
@@ -766,6 +1014,10 @@
     }
 
     function setIdleButtons() {
+        setKindIdle("pipeline");
+        setKindIdle("transcript");
+        return;
+
         startButton.disabled = false;
         startButton.textContent = "Начать обработку";
         transcribeButton.disabled = false;
@@ -773,7 +1025,7 @@
     }
 
     function setPipelineSuccess(job) {
-        setIdleButtons();
+        setKindIdle("pipeline");
         processingStatus.classList.add("is-hidden");
         enableDownload(downloadButton, job.download_url || `/api/videos/download?job_id=${job.id}`);
 
@@ -783,7 +1035,7 @@
     }
 
     function setTranscriptSuccess(job) {
-        setIdleButtons();
+        setKindIdle("transcript");
         processingStatus.classList.add("is-hidden");
         enableDownload(transcriptDownloadButton, job.transcript_download_url || `/api/videos/transcripts/download?job_id=${job.id}`);
 
@@ -792,13 +1044,26 @@
         resultMessage.classList.add("is-success");
     }
 
-    function setErrorState(message) {
-        setIdleButtons();
+    function setErrorState(message, kind) {
+        if (kind) {
+            setKindIdle(kind);
+        } else {
+            setIdleButtons();
+        }
         processingStatus.classList.add("is-hidden");
 
         resultMessage.textContent = message || "Неизвестная ошибка.";
         resultMessage.classList.remove("is-hidden", "is-success");
         resultMessage.classList.add("is-error");
+    }
+
+    function setCanceledState(kind) {
+        setKindIdle(kind);
+        processingStatus.classList.add("is-hidden");
+
+        resultMessage.textContent = "Задача остановлена.";
+        resultMessage.classList.remove("is-hidden", "is-error");
+        resultMessage.classList.add("is-success");
     }
 
     function buildFormDataIncludingDisabledFields() {
@@ -815,7 +1080,9 @@
         });
 
         syncModeFields();
+        syncMontageEffectFields();
         syncSubtitleFields();
+        syncVideoLayoutFields();
 
         return formData;
     }
@@ -852,7 +1119,7 @@
 
                 const job = result.job;
 
-                if (job.status === "pending" || job.status === "running") {
+                if (job.status === "pending" || job.status === "running" || job.status === "canceling") {
                     storeActiveJobId(kind, job.id);
                     setBusyState(kind, job.message);
                     pollTimers.set(jobId, window.setTimeout(tick, 2500));
@@ -861,6 +1128,11 @@
 
                 stopPolling(jobId);
                 clearStoredActiveJobId(kind, job.id);
+
+                if (job.status === "canceled") {
+                    setCanceledState(kind);
+                    return;
+                }
 
                 if (job.status === "succeeded") {
                     if (kind === "pipeline") {
@@ -871,10 +1143,10 @@
                     return;
                 }
 
-                setErrorState(job.error || job.message || "Задача завершилась с ошибкой.");
+                setErrorState(job.error || job.message || "Задача завершилась с ошибкой.", kind);
             } catch (error) {
                 stopPolling(jobId);
-                setErrorState(error.message || "Не удалось получить статус задачи.");
+                setErrorState(error.message || "Не удалось получить статус задачи.", kind);
             }
         }
 
@@ -891,7 +1163,7 @@
 
         const job = result.job;
 
-        if (job.status === "pending" || job.status === "running") {
+        if (job.status === "pending" || job.status === "running" || job.status === "canceling") {
             storeActiveJobId(kind, job.id);
             await pollJob(job.id, kind);
             return;
@@ -920,6 +1192,47 @@
         await resumeLatestJob(kind);
     }
 
+    async function cancelActiveJob(kind) {
+        const jobId = activeJobIds[kind] || getStoredActiveJobId(kind);
+
+        if (!jobId) {
+            return;
+        }
+
+        if (kind === "pipeline") {
+            cancelPipelineButton.disabled = true;
+            cancelPipelineButton.textContent = "Останавливаю...";
+        } else {
+            cancelTranscriptButton.disabled = true;
+            cancelTranscriptButton.textContent = "Останавливаю...";
+        }
+
+        setBusyState(kind, "Останавливаю задачу...");
+
+        if (kind === "pipeline") {
+            cancelPipelineButton.disabled = true;
+            cancelPipelineButton.textContent = "Останавливаю...";
+        } else {
+            cancelTranscriptButton.disabled = true;
+            cancelTranscriptButton.textContent = "Останавливаю...";
+        }
+
+        try {
+            const response = await fetch(`/api/videos/jobs/${jobId}/cancel`, {
+                method: "POST"
+            });
+            const result = await readJsonResponse(response);
+
+            if (!response.ok) {
+                throw new Error(result && result.detail ? result.detail : "Не удалось остановить задачу.");
+            }
+
+            await pollJob(jobId, kind);
+        } catch (error) {
+            setErrorState(error.message || "Не удалось остановить задачу.", kind);
+        }
+    }
+
     async function postProfileSelection(profileId) {
         await fetch("/api/videos/settings/profiles/select", {
             method: "POST",
@@ -932,8 +1245,41 @@
         });
     }
 
+    async function saveSelectedProfileSettings() {
+        const profile = getSelectedProfile();
+
+        if (!profile) {
+            return;
+        }
+
+        const settings = collectSettingsFromForm();
+        const response = await fetch(`/api/videos/settings/profiles/${profile.id}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                settings: settings
+            })
+        });
+        const result = await readJsonResponse(response);
+
+        if (!response.ok) {
+            throw new Error(result && result.detail ? result.detail : "Не удалось сохранить профиль.");
+        }
+
+        uploadProfiles = result.profiles_state.profiles;
+        selectedProfileId = result.profiles_state.selected_profile_id;
+        renderProfiles();
+    }
+
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
+
+        syncModeFields();
+        syncMontageEffectFields();
+        syncVideoLayoutFields();
+        syncSubtitleFields();
 
         if (!form.reportValidity()) {
             return;
@@ -944,6 +1290,8 @@
         setSubmissionPending("pipeline", true);
 
         try {
+            await saveSelectedProfileSettings();
+
             const response = await fetch(form.action, {
                 method: "POST",
                 body: buildFormDataIncludingDisabledFields()
@@ -1086,16 +1434,21 @@
     });
 
     addTrimRangeButton.addEventListener("click", addTrimRange);
+    cancelPipelineButton.addEventListener("click", function () {
+        cancelActiveJob("pipeline");
+    });
+    cancelTranscriptButton.addEventListener("click", function () {
+        cancelActiveJob("transcript");
+    });
     modeSelect.addEventListener("change", syncModeFields);
-    llmClipCountEnabledSelect.addEventListener("change", syncModeFields);
     trimModeSelect.addEventListener("change", syncModeFields);
     videoLayoutSelect.addEventListener("change", syncVideoLayoutFields);
     subtitleModeSelect.addEventListener("change", syncSubtitleFields);
-    subtitleOutlineSelect.addEventListener("change", syncSubtitleFields);
     subtitleAnimationSelect.addEventListener("change", syncSubtitleFields);
 
     renderProfiles();
     applySettings(getSelectedProfile() ? getSelectedProfile().settings : null);
+    syncMontageEffectFields();
     syncVideoLayoutFields();
     resumeActiveOrLatestJob("pipeline");
     resumeActiveOrLatestJob("transcript");

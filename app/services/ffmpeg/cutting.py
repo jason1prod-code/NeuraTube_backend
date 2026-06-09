@@ -1,6 +1,7 @@
 from pathlib import Path
-import subprocess
-from typing import Any
+from typing import Any, Callable
+
+from app.services.process_control import run_cancellable_command
 
 
 def build_video_encoder_args() -> list[str]:
@@ -26,6 +27,8 @@ def cut_video_by_time(
     start_seconds: float,
     end_seconds: float,
     ffmpeg_bin_path: str,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> dict:
     input_path = Path(input_path)
     output_path = Path(output_path)
@@ -55,7 +58,7 @@ def cut_video_by_time(
         "-map",
         "0:v:0",
         "-map",
-        "0:a?",
+        "0:a:0?",
         *build_video_encoder_args(),
         "-c:a",
         "aac",
@@ -66,12 +69,10 @@ def cut_video_by_time(
         str(output_path),
     ]
 
-    completed = subprocess.run(
+    completed = run_cancellable_command(
         command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        job_id=job_id,
+        cancel_checker=cancel_checker,
     )
 
     if completed.returncode != 0:
@@ -113,6 +114,8 @@ def cut_video_by_ranges(
     ranges: list[dict[str, float]],
     ffmpeg_bin_path: str,
     work_dir: str | Path,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     if not ranges:
         raise ValueError("At least one trim range is required")
@@ -125,6 +128,8 @@ def cut_video_by_ranges(
             start_seconds=float(trim_range["start_seconds"]),
             end_seconds=float(trim_range["end_seconds"]),
             ffmpeg_bin_path=ffmpeg_bin_path,
+            job_id=job_id,
+            cancel_checker=cancel_checker,
         )
         result["ranges"] = ranges
         result["segments"] = [result["output_path"]]
@@ -156,6 +161,8 @@ def cut_video_by_ranges(
             start_seconds=start_seconds,
             end_seconds=end_seconds,
             ffmpeg_bin_path=ffmpeg_bin_path,
+            job_id=job_id,
+            cancel_checker=cancel_checker,
         )
         segment_paths.append(segment_path)
         segment_results.append(segment_result)
@@ -178,12 +185,10 @@ def cut_video_by_ranges(
         str(output_path),
     ]
 
-    completed = subprocess.run(
+    completed = run_cancellable_command(
         command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        job_id=job_id,
+        cancel_checker=cancel_checker,
     )
 
     if completed.returncode != 0:

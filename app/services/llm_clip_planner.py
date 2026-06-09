@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
@@ -164,33 +164,69 @@ def call_ollama_chat(
     model_name: str,
     messages: list[dict[str, str]],
     base_url: str,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> str:
     response = requests.post(
         f"{base_url.rstrip('/')}/api/chat",
         json={
             "model": model_name,
             "messages": messages,
-            "stream": False,
+            "stream": True,
             "format": "json",
+            "keep_alive": 0,
             "options": {
                 "temperature": 0.2,
             },
         },
-        timeout=600,
+        stream=True,
+        timeout=(10, 600),
     )
-    response.raise_for_status()
-    payload = response.json()
-    message = payload.get("message")
+    content_parts: list[str] = []
 
-    if not isinstance(message, dict):
-        raise ValueError("Ollama response does not contain a message object.")
+    try:
+        response.raise_for_status()
 
-    content = str(message.get("content") or "").strip()
+        for line in response.iter_lines(decode_unicode=True):
+            if cancel_checker is not None and cancel_checker():
+                response.close()
+                raise RuntimeError("Job was canceled.")
+
+            if not line:
+                continue
+
+            payload = json.loads(line)
+            message = payload.get("message")
+
+            if isinstance(message, dict):
+                content_parts.append(str(message.get("content") or ""))
+
+            if payload.get("done"):
+                break
+    finally:
+        response.close()
+
+    content = "".join(content_parts).strip()
 
     if not content:
         raise ValueError("Ollama response message is empty.")
 
     return content
+
+
+def unload_ollama_model(model_name: str, base_url: str) -> None:
+    try:
+        requests.post(
+            f"{base_url.rstrip('/')}/api/generate",
+            json={
+                "model": model_name,
+                "prompt": "",
+                "stream": False,
+                "keep_alive": 0,
+            },
+            timeout=30,
+        )
+    except requests.RequestException:
+        return
 
 
 def plan_clip_ranges_with_llm(
@@ -202,6 +238,7 @@ def plan_clip_ranges_with_llm(
     max_duration_seconds: float,
     clip_count: int | None,
     ollama_base_url: str,
+    cancel_checker: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     provider = provider.strip().lower()
 
@@ -236,11 +273,15 @@ def plan_clip_ranges_with_llm(
     )
 
     if provider == "ollama":
-        raw_response = call_ollama_chat(
-            model_name=model_name,
-            messages=messages,
-            base_url=ollama_base_url,
-        )
+        try:
+            raw_response = call_ollama_chat(
+                model_name=model_name,
+                messages=messages,
+                base_url=ollama_base_url,
+                cancel_checker=cancel_checker,
+            )
+        finally:
+            unload_ollama_model(model_name=model_name, base_url=ollama_base_url)
     else:
         raise ValueError(f"Unsupported LLM provider: {provider}")
 
