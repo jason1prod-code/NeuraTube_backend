@@ -11,6 +11,12 @@ from app.core.paths import BACKEND_DIR
 UPLOAD_SETTINGS_PATH = BACKEND_DIR / "storage" / "settings" / "upload_form_settings.json"
 DEFAULT_PROFILE_ID = "default"
 DEFAULT_PROFILE_NAME = "Default"
+VIDEO_FORMAT_BLUR_BACKGROUND = "vertical_blur_background"
+VIDEO_FORMAT_REACTION_TEXT = "vertical_reaction_wide_text_split"
+SUPPORTED_VIDEO_FORMATS = {
+    VIDEO_FORMAT_BLUR_BACKGROUND,
+    VIDEO_FORMAT_REACTION_TEXT,
+}
 
 DEFAULT_UPLOAD_SETTINGS: dict[str, Any] = {
     "processing_mode": "manual",
@@ -24,7 +30,7 @@ DEFAULT_UPLOAD_SETTINGS: dict[str, Any] = {
     "trim_start_seconds": None,
     "trim_end_seconds": None,
     "trim_ranges": [],
-    "video_layout_preset": "vertical_crop_center",
+    "video_layout_preset": VIDEO_FORMAT_BLUR_BACKGROUND,
     "mirror_enabled": False,
     "grain_enabled": False,
     "grain_strength_percent": 0,
@@ -209,22 +215,27 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
         trim_ranges = []
 
     normalized["trim_ranges"] = trim_ranges
-    normalized["mirror_enabled"] = parse_bool(normalized.get("mirror_enabled"))
-    legacy_grain_enabled = parse_bool(normalized.get("grain_enabled"))
+    video_layout_preset = str(
+        normalized.get("video_layout_preset")
+        or DEFAULT_UPLOAD_SETTINGS["video_layout_preset"]
+    )
 
+    if video_layout_preset not in SUPPORTED_VIDEO_FORMATS:
+        video_layout_preset = (
+            VIDEO_FORMAT_REACTION_TEXT
+            if "reaction" in video_layout_preset
+            else VIDEO_FORMAT_BLUR_BACKGROUND
+        )
+
+    normalized["video_layout_preset"] = video_layout_preset
+    normalized["mirror_enabled"] = parse_bool(normalized.get("mirror_enabled"))
     grain_strength = parse_float_or_none(normalized.get("grain_strength_percent"))
 
     if grain_strength is None:
         grain_strength = DEFAULT_UPLOAD_SETTINGS["grain_strength_percent"]
 
-    if "grain_enabled" in raw_settings and not legacy_grain_enabled:
-        grain_strength = 0
-
     normalized["grain_strength_percent"] = int(min(100, max(0, grain_strength)))
     normalized["grain_enabled"] = normalized["grain_strength_percent"] > 0
-    legacy_speed_variation_enabled = parse_bool(
-        normalized.get("speed_variation_enabled")
-    )
 
     speed_strength = parse_float_or_none(
         normalized.get("speed_variation_strength_percent")
@@ -232,9 +243,6 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
 
     if speed_strength is None:
         speed_strength = DEFAULT_UPLOAD_SETTINGS["speed_variation_strength_percent"]
-
-    if "speed_variation_enabled" in raw_settings and not legacy_speed_variation_enabled:
-        speed_strength = 0
 
     normalized["speed_variation_strength_percent"] = int(
         min(100, max(0, speed_strength))
@@ -271,9 +279,6 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
     normalized["watermark_opacity_percent"] = int(
         min(100, max(0, watermark_opacity))
     )
-    legacy_watermark_remove_background_enabled = parse_bool(
-        normalized.get("watermark_remove_background_enabled")
-    )
     normalized["watermark_background_color"] = normalize_hex_color(
         normalized.get("watermark_background_color"),
         DEFAULT_UPLOAD_SETTINGS["watermark_background_color"],
@@ -288,12 +293,6 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
             "watermark_background_similarity_percent"
         ]
 
-    if (
-        "watermark_remove_background_enabled" in raw_settings
-        and not legacy_watermark_remove_background_enabled
-    ):
-        watermark_background_similarity = 0
-
     normalized["watermark_background_similarity_percent"] = int(
         min(100, max(0, watermark_background_similarity))
     )
@@ -301,20 +300,10 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
         normalized["watermark_background_similarity_percent"] > 0
     )
 
-    legacy_frame_headline_outline_enabled = parse_bool(
-        normalized.get("frame_headline_outline_enabled")
-    )
-
     outline_width = parse_float_or_none(normalized.get("frame_headline_outline_width"))
 
     if outline_width is None or outline_width < 0:
         outline_width = DEFAULT_UPLOAD_SETTINGS["frame_headline_outline_width"]
-
-    if (
-        "frame_headline_outline_enabled" in raw_settings
-        and not legacy_frame_headline_outline_enabled
-    ):
-        outline_width = 0
 
     normalized["frame_headline_outline_width"] = int(outline_width)
     normalized["frame_headline_outline_enabled"] = (
@@ -327,22 +316,12 @@ def normalize_upload_settings(settings: dict[str, Any] | None) -> dict[str, Any]
         font_size = DEFAULT_UPLOAD_SETTINGS["frame_headline_font_size"]
 
     normalized["frame_headline_font_size"] = int(font_size)
-    legacy_subtitle_outline_enabled = parse_bool(
-        normalized.get("subtitle_outline_enabled")
-    )
-
     subtitle_outline_width = parse_float_or_none(
         normalized.get("subtitle_outline_width")
     )
 
     if subtitle_outline_width is None or subtitle_outline_width < 0:
         subtitle_outline_width = DEFAULT_UPLOAD_SETTINGS["subtitle_outline_width"]
-
-    if (
-        "subtitle_outline_enabled" in raw_settings
-        and not legacy_subtitle_outline_enabled
-    ):
-        subtitle_outline_width = 0
 
     normalized["subtitle_outline_width"] = int(subtitle_outline_width)
     normalized["subtitle_outline_enabled"] = normalized["subtitle_outline_width"] > 0

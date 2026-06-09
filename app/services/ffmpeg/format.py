@@ -10,36 +10,20 @@ from app.core.paths import FFPROBE_BIN_PATH
 from app.services.process_control import run_cancellable_command
 
 
-VIDEO_LAYOUT_VERTICAL_CROP_CENTER = "vertical_crop_center"
 VIDEO_LAYOUT_VERTICAL_BLUR_BACKGROUND = "vertical_blur_background"
-VIDEO_LAYOUT_ORIGINAL_ASPECT = "original_aspect"
-VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT = "vertical_reaction_split"
-VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_SPLIT = "vertical_reaction_wide_split"
 VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT = "vertical_reaction_wide_text_split"
-VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_MAIN_SPLIT = (
-    "vertical_reaction_wide_text_main_split"
-)
 
 SUPPORTED_VIDEO_LAYOUT_PRESETS = {
-    VIDEO_LAYOUT_VERTICAL_CROP_CENTER,
     VIDEO_LAYOUT_VERTICAL_BLUR_BACKGROUND,
-    VIDEO_LAYOUT_ORIGINAL_ASPECT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_SPLIT,
     VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_MAIN_SPLIT,
 }
 
 REACTION_VIDEO_LAYOUT_PRESETS = {
-    VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_SPLIT,
     VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_MAIN_SPLIT,
 }
 
 REACTION_TEXT_VIDEO_LAYOUT_PRESETS = {
     VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
-    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_MAIN_SPLIT,
 }
 
 
@@ -134,15 +118,6 @@ def build_video_filter(
     - True, если нужен -filter_complex
     """
 
-    if video_layout_preset == VIDEO_LAYOUT_VERTICAL_CROP_CENTER:
-        video_filter = (
-            f"scale={target_width}:{target_height}:"
-            f"force_original_aspect_ratio=increase,"
-            f"crop={target_width}:{target_height},"
-            f"setsar=1"
-        )
-        return video_filter, False
-
     if video_layout_preset == VIDEO_LAYOUT_VERTICAL_BLUR_BACKGROUND:
         video_filter = (
             f"[0:v]"
@@ -159,10 +134,6 @@ def build_video_filter(
             f"[v]"
         )
         return video_filter, True
-
-    if video_layout_preset == VIDEO_LAYOUT_ORIGINAL_ASPECT:
-        video_filter = "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
-        return video_filter, False
 
     if video_layout_preset in REACTION_VIDEO_LAYOUT_PRESETS:
         raise ValueError(
@@ -518,52 +489,21 @@ def build_headline_text_image(
     return output_path
 
 
-def build_reaction_video_filter(
-    video_layout_preset: str = VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT,
-    target_width: int = 1080,
-    target_height: int = 1920,
-) -> str:
-    reaction_height = 720
-    main_height = target_height - reaction_height
-    preserve_main_aspect = video_layout_preset == VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_SPLIT
-    main_filter = (
-        f"scale={target_width}:{main_height}:force_original_aspect_ratio=decrease,"
-        f"pad={target_width}:{main_height}:(ow-iw)/2:(oh-ih):black,setsar=1"
-        if preserve_main_aspect
-        else (
-            f"scale={target_width}:{main_height}:force_original_aspect_ratio=increase,"
-            f"crop={target_width}:{main_height},setsar=1"
-        )
-    )
-
-    return (
-        f"[0:v]"
-        f"{main_filter}"
-        f"[main];"
-        f"[1:v]"
-        f"scale={target_width}:{reaction_height}:force_original_aspect_ratio=increase,"
-        f"crop={target_width}:{reaction_height},setsar=1"
-        f"[reaction];"
-        f"[main][reaction]vstack=inputs=2,setsar=1"
-        f"[v]"
-    )
-
-
 def build_reaction_text_video_filter(
-    video_layout_preset: str = VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
     target_width: int = 1080,
     target_height: int = 1920,
 ) -> str:
-    if video_layout_preset == VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_MAIN_SPLIT:
-        text_height = 500
-        main_height = 860
-        main_pad_y = "(oh-ih)"
-    else:
-        text_height = 500
-        main_height = 608
-        main_pad_y = "(oh-ih)/2"
+    def even_height(value: float) -> int:
+        return max(2, int(round(value)) // 2 * 2)
 
-    reaction_height = target_height - text_height - main_height
+    text_height = even_height(target_height * 500 / 1920)
+    main_height = even_height(target_height * 608 / 1920)
+
+    if text_height + main_height >= target_height:
+        main_height = max(2, (target_height - text_height - 2) // 2 * 2)
+
+    main_pad_y = "(oh-ih)/2"
+    reaction_height = max(2, (target_height - text_height - main_height) // 2 * 2)
 
     return (
         f"[2:v]scale={target_width}:{text_height},setsar=1[top];"
@@ -585,7 +525,7 @@ def apply_reaction_video_layout(
     reaction_input_path: str | Path,
     output_path: str | Path,
     ffmpeg_bin_path: str,
-    video_layout_preset: str = VIDEO_LAYOUT_VERTICAL_REACTION_SPLIT,
+    video_layout_preset: str = VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
     duration_seconds: float | None = None,
     target_width: int = 1080,
     target_height: int = 1920,
@@ -613,92 +553,56 @@ def apply_reaction_video_layout(
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    headline_image_path: Path | None = None
+    if not headline_text or not headline_text.strip():
+        raise ValueError("headline_text is required for selected layout.")
 
-    if is_reaction_text_video_layout(video_layout_preset):
-        if not headline_text or not headline_text.strip():
-            raise ValueError("headline_text is required for selected layout.")
+    if headline_style is None:
+        raise ValueError("headline_style is required for selected layout.")
 
-        if headline_style is None:
-            raise ValueError("headline_style is required for selected layout.")
+    if work_dir is None:
+        work_dir = output_path.parent
 
-        if work_dir is None:
-            work_dir = output_path.parent
-
-        headline_image_path = build_headline_text_image(
-            text=headline_text,
-            style=headline_style,
-            output_path=Path(work_dir) / f"{output_path.stem}_headline.png",
-            width=target_width,
-            height=500,
-        )
-        video_filter = build_reaction_text_video_filter(
-            video_layout_preset=video_layout_preset,
-            target_width=target_width,
-            target_height=target_height,
-        )
-        command = [
-            ffmpeg_bin_path,
-            "-y",
-            "-i",
-            str(input_path),
-            "-stream_loop",
-            "-1",
-            "-i",
-            str(reaction_input_path),
-            "-loop",
-            "1",
-            "-i",
-            str(headline_image_path),
-            "-filter_complex",
-            video_filter,
-            "-map",
-            "[v]",
-            "-map",
-            "0:a:0?",
-            "-t",
-            str(duration_seconds),
-            *build_video_encoder_args(),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-            str(output_path),
-        ]
-    else:
-        video_filter = build_reaction_video_filter(
-            video_layout_preset=video_layout_preset,
-            target_width=target_width,
-            target_height=target_height,
-        )
-        command = [
-            ffmpeg_bin_path,
-            "-y",
-            "-i",
-            str(input_path),
-            "-stream_loop",
-            "-1",
-            "-i",
-            str(reaction_input_path),
-            "-filter_complex",
-            video_filter,
-            "-map",
-            "[v]",
-            "-map",
-            "0:a:0?",
-            "-t",
-            str(duration_seconds),
-            *build_video_encoder_args(),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-            str(output_path),
-        ]
+    headline_image_path = build_headline_text_image(
+        text=headline_text,
+        style=headline_style,
+        output_path=Path(work_dir) / f"{output_path.stem}_headline.png",
+        width=target_width,
+        height=500,
+    )
+    video_filter = build_reaction_text_video_filter(
+        target_width=target_width,
+        target_height=target_height,
+    )
+    command = [
+        ffmpeg_bin_path,
+        "-y",
+        "-i",
+        str(input_path),
+        "-stream_loop",
+        "-1",
+        "-i",
+        str(reaction_input_path),
+        "-loop",
+        "1",
+        "-i",
+        str(headline_image_path),
+        "-filter_complex",
+        video_filter,
+        "-map",
+        "[v]",
+        "-map",
+        "0:a:0?",
+        "-t",
+        str(duration_seconds),
+        *build_video_encoder_args(),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        str(output_path),
+    ]
 
     completed = run_cancellable_command(
         command,
@@ -726,18 +630,6 @@ def apply_reaction_video_layout(
         "headline_style": asdict(headline_style) if headline_style else None,
         "ffmpeg_command": command,
     }
-
-
-def has_enabled_video_effects(settings: VideoEffectsSettings) -> bool:
-    return (
-        settings.mirror_enabled
-        or (settings.grain_enabled and settings.grain_strength_percent > 0)
-        or (
-            settings.speed_variation_enabled
-            and settings.speed_variation_strength_percent > 0
-        )
-        or settings.watermark_enabled
-    )
 
 
 def build_watermark_overlay_position(position: str, margin: int = 32) -> tuple[str, str]:
@@ -923,7 +815,7 @@ def apply_visual_effects(
     if settings.mirror_enabled:
         video_filters.append("hflip")
 
-    if settings.grain_enabled and settings.grain_strength_percent > 0:
+    if settings.grain_strength_percent > 0:
         noise_strength = max(1, round(settings.grain_strength_percent * 0.45))
         video_filters.append(f"noise=alls={noise_strength}:allf=t+u")
 
@@ -1040,7 +932,7 @@ def apply_visual_effects(
         "input_path": str(input_path),
         "output_path": str(output_path),
         "mirror_enabled": settings.mirror_enabled,
-        "grain_enabled": settings.grain_enabled,
+        "grain_enabled": settings.grain_strength_percent > 0,
         "grain_strength_percent": settings.grain_strength_percent,
         "watermark_enabled": settings.watermark_enabled,
         "watermark_image_path": str(watermark_image_path) if watermark_image_path else None,
@@ -1055,69 +947,6 @@ def apply_visual_effects(
             settings.watermark_background_similarity_percent
         ),
         "ffmpeg_command": command,
-    }
-
-
-def apply_video_effects(
-    input_path: str | Path,
-    output_path: str | Path,
-    ffmpeg_bin_path: str,
-    settings: VideoEffectsSettings,
-    watermark_image_path: str | Path | None = None,
-    work_dir: str | Path | None = None,
-    job_id: str | None = None,
-    cancel_checker: Callable[[], bool] | None = None,
-) -> dict:
-    input_path = Path(input_path)
-    output_path = Path(output_path)
-
-    if not has_enabled_video_effects(settings):
-        raise ValueError("No enabled video effects.")
-
-    work_dir = Path(work_dir or output_path.parent)
-    work_dir.mkdir(parents=True, exist_ok=True)
-    steps: list[dict] = []
-    current_input_path = input_path
-    needs_visual_effects = (
-        settings.mirror_enabled
-        or (settings.grain_enabled and settings.grain_strength_percent > 0)
-        or settings.watermark_enabled
-    )
-
-    if settings.speed_variation_enabled and settings.speed_variation_strength_percent > 0:
-        speed_output_path = (
-            work_dir / f"{output_path.stem}_speed.mp4"
-            if needs_visual_effects
-            else output_path
-        )
-        speed_result = apply_speed_variation_effect(
-            input_path=current_input_path,
-            output_path=speed_output_path,
-            ffmpeg_bin_path=ffmpeg_bin_path,
-            strength_percent=settings.speed_variation_strength_percent,
-            job_id=job_id,
-            cancel_checker=cancel_checker,
-        )
-        steps.append({"step": "speed_variation", "result": speed_result})
-        current_input_path = speed_output_path
-
-    if needs_visual_effects:
-        visual_result = apply_visual_effects(
-            input_path=current_input_path,
-            output_path=output_path,
-            ffmpeg_bin_path=ffmpeg_bin_path,
-            settings=settings,
-            watermark_image_path=watermark_image_path,
-            job_id=job_id,
-            cancel_checker=cancel_checker,
-        )
-        steps.append({"step": "visual_effects", "result": visual_result})
-
-    return {
-        "input_path": str(input_path),
-        "output_path": str(output_path),
-        "settings": asdict(settings),
-        "steps": steps,
     }
 
 
@@ -1213,3 +1042,55 @@ def apply_video_layout(
         "target_height": target_height,
         "ffmpeg_command": command,
     }
+
+
+def apply_blur_background_format(
+    input_path: str | Path,
+    output_path: str | Path,
+    ffmpeg_bin_path: str,
+    target_width: int = 1080,
+    target_height: int = 1920,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
+) -> dict:
+    return apply_video_layout(
+        input_path=input_path,
+        output_path=output_path,
+        video_layout_preset=VIDEO_LAYOUT_VERTICAL_BLUR_BACKGROUND,
+        ffmpeg_bin_path=ffmpeg_bin_path,
+        target_width=target_width,
+        target_height=target_height,
+        job_id=job_id,
+        cancel_checker=cancel_checker,
+    )
+
+
+def apply_reaction_text_format(
+    input_path: str | Path,
+    reaction_input_path: str | Path,
+    output_path: str | Path,
+    ffmpeg_bin_path: str,
+    headline_text: str,
+    headline_style: FrameHeadlineStyle,
+    duration_seconds: float | None = None,
+    target_width: int = 1080,
+    target_height: int = 1920,
+    job_id: str | None = None,
+    cancel_checker: Callable[[], bool] | None = None,
+    work_dir: str | Path | None = None,
+) -> dict:
+    return apply_reaction_video_layout(
+        input_path=input_path,
+        reaction_input_path=reaction_input_path,
+        output_path=output_path,
+        ffmpeg_bin_path=ffmpeg_bin_path,
+        video_layout_preset=VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
+        duration_seconds=duration_seconds,
+        target_width=target_width,
+        target_height=target_height,
+        job_id=job_id,
+        cancel_checker=cancel_checker,
+        headline_text=headline_text,
+        headline_style=headline_style,
+        work_dir=work_dir,
+    )

@@ -20,13 +20,18 @@ from app.services.ffmpeg.cutting import cut_video_by_time
 from app.services.ffmpeg.format import (
     FrameHeadlineStyle,
     SUPPORTED_VIDEO_LAYOUT_PRESETS,
+    VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT,
     VideoEffectsSettings,
-    apply_video_effects,
-    apply_reaction_video_layout,
-    apply_video_layout,
-    has_enabled_video_effects,
+    apply_blur_background_format,
+    apply_reaction_text_format,
     is_reaction_video_layout,
     is_reaction_text_video_layout,
+)
+from app.services.ffmpeg.filters import (
+    apply_grain_filter,
+    apply_mirror_filter,
+    apply_speed_variation_filter,
+    apply_watermark_filter,
 )
 from app.services.ffmpeg.subtitles import (
     SUBTITLE_MODE_BURN_IN,
@@ -74,9 +79,7 @@ from app.services.video_job_state import (
     update_video_job_file,
     utc_now_iso,
 )
-from app.services.whisper.worker_runner import (
-    transcribe_audio_with_word_timestamps_in_subprocess,
-)
+from app.services.whisper import extract_text_from_audio
 
 
 router = APIRouter(prefix="/videos", tags=["videos"])
@@ -303,21 +306,27 @@ def build_video_effects_settings(
     watermark_background_color: str,
     watermark_background_similarity_percent: int,
 ) -> VideoEffectsSettings:
+    normalized_grain_strength = int(min(100, max(0, grain_strength_percent)))
+    normalized_speed_strength = int(
+        min(100, max(0, speed_variation_strength_percent))
+    )
+    normalized_background_similarity = int(
+        min(100, max(0, watermark_background_similarity_percent))
+    )
+
     return VideoEffectsSettings(
         mirror_enabled=mirror_enabled,
-        grain_enabled=grain_enabled,
-        grain_strength_percent=grain_strength_percent,
-        speed_variation_enabled=speed_variation_enabled,
-        speed_variation_strength_percent=speed_variation_strength_percent,
+        grain_enabled=normalized_grain_strength > 0,
+        grain_strength_percent=normalized_grain_strength,
+        speed_variation_enabled=normalized_speed_strength > 0,
+        speed_variation_strength_percent=normalized_speed_strength,
         watermark_enabled=watermark_enabled,
         watermark_size_percent=watermark_size_percent,
         watermark_position=watermark_position,
         watermark_opacity_percent=watermark_opacity_percent,
-        watermark_remove_background_enabled=watermark_remove_background_enabled,
+        watermark_remove_background_enabled=normalized_background_similarity > 0,
         watermark_background_color=watermark_background_color,
-        watermark_background_similarity_percent=(
-            watermark_background_similarity_percent
-        ),
+        watermark_background_similarity_percent=normalized_background_similarity,
     )
 
 
@@ -769,7 +778,7 @@ def transcribe_audio_for_job(
 ) -> dict[str, Any]:
     ensure_job_not_cancelled(job_id)
 
-    return transcribe_audio_with_word_timestamps_in_subprocess(
+    return extract_text_from_audio(
         audio_path=audio_path,
         output_dir=output_dir,
         model_name=app_settings.whisper_model_name,
@@ -829,47 +838,24 @@ def run_video_pipeline_job(
         trim_ranges = upload_settings.get("trim_ranges") or []
         subtitles_enabled = is_subtitle_mode_enabled(upload_settings["subtitle_mode"])
         transcription_result: dict[str, Any] | None = None
-        source_effects_settings = build_video_effects_settings(
-            mirror_enabled=upload_settings["mirror_enabled"],
-            grain_enabled=upload_settings["grain_enabled"],
-            grain_strength_percent=upload_settings["grain_strength_percent"],
-            speed_variation_enabled=upload_settings["speed_variation_enabled"],
-            speed_variation_strength_percent=upload_settings[
-                "speed_variation_strength_percent"
-            ],
-            watermark_enabled=False,
-            watermark_size_percent=14,
-            watermark_position="top_right",
-            watermark_opacity_percent=0,
-            watermark_remove_background_enabled=False,
-            watermark_background_color="#ffffff",
-            watermark_background_similarity_percent=12,
+        video_format = upload_settings["video_layout_preset"]
+        mirror_enabled = bool(upload_settings["mirror_enabled"])
+        grain_strength_percent = int(upload_settings["grain_strength_percent"])
+        speed_variation_strength_percent = int(
+            upload_settings["speed_variation_strength_percent"]
         )
-        final_effects_settings = build_video_effects_settings(
-            mirror_enabled=False,
-            grain_enabled=False,
-            grain_strength_percent=0,
-            speed_variation_enabled=False,
-            speed_variation_strength_percent=0,
-            watermark_enabled=upload_settings["watermark_enabled"],
-            watermark_size_percent=upload_settings["watermark_size_percent"],
-            watermark_position=upload_settings["watermark_position"],
-            watermark_opacity_percent=upload_settings["watermark_opacity_percent"],
-            watermark_remove_background_enabled=upload_settings[
-                "watermark_remove_background_enabled"
-            ],
-            watermark_background_color=upload_settings["watermark_background_color"],
-            watermark_background_similarity_percent=upload_settings[
-                "watermark_background_similarity_percent"
-            ],
+        source_speed_enabled = speed_variation_strength_percent > 0
+        watermark_enabled = (
+            bool(upload_settings["watermark_enabled"])
+            or watermark_input_path is not None
         )
-        source_effects_enabled = has_enabled_video_effects(source_effects_settings)
-        final_effects_enabled = has_enabled_video_effects(final_effects_settings)
-        transcribe_modified_clips = (
-            subtitles_enabled
-            and source_effects_settings.speed_variation_enabled
-            and source_effects_settings.speed_variation_strength_percent > 0
+        watermark_background_similarity_percent = int(
+            upload_settings["watermark_background_similarity_percent"]
         )
+        watermark_remove_background_enabled = (
+            watermark_background_similarity_percent > 0
+        )
+        transcribe_modified_clips = subtitles_enabled and source_speed_enabled
         transcribe_manual_clips = subtitles_enabled and (
             (
                 processing_mode == "manual"
@@ -1033,41 +1019,85 @@ def run_video_pipeline_job(
                 update_video_job(job_id, pipeline_steps=pipeline_steps)
                 current_input_path = clipped_path
 
-            if source_effects_enabled:
-                source_effects_output_path = (
-                    job_temp_dir / "source_effects" / f"source_{clip_label}.mp4"
-                )
+            if mirror_enabled:
+                mirror_output_path = job_temp_dir / "filters" / clip_label / "mirror.mp4"
                 update_video_job(
                     job_id,
-                    message=f"Применяю эффекты исходника к клипу {clip_index} из {len(clip_ranges)}.",
+                    message=f"Отзеркаливаю клип {clip_index} из {len(clip_ranges)}.",
                 )
-                source_effects_result = apply_video_effects(
+                mirror_result = apply_mirror_filter(
                     input_path=current_input_path,
-                    output_path=source_effects_output_path,
+                    output_path=mirror_output_path,
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
-                    settings=source_effects_settings,
-                    work_dir=job_temp_dir / "source_effects" / clip_label,
                     job_id=job_id,
                     cancel_checker=cancel_checker,
                 )
                 pipeline_steps.append(
                     {
-                        "step": "source_video_effects",
+                        "step": "mirror_filter",
                         "clip_index": clip_index,
-                        "result": source_effects_result,
+                        "result": mirror_result,
                     }
                 )
                 update_video_job(job_id, pipeline_steps=pipeline_steps)
-                current_input_path = source_effects_output_path
+                current_input_path = mirror_output_path
+
+            if grain_strength_percent > 0:
+                grain_output_path = job_temp_dir / "filters" / clip_label / "grain.mp4"
+                update_video_job(
+                    job_id,
+                    message=f"Добавляю зерно в клип {clip_index} из {len(clip_ranges)}.",
+                )
+                grain_result = apply_grain_filter(
+                    input_path=current_input_path,
+                    output_path=grain_output_path,
+                    ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    strength_percent=grain_strength_percent,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
+                )
+                pipeline_steps.append(
+                    {
+                        "step": "grain_filter",
+                        "clip_index": clip_index,
+                        "result": grain_result,
+                    }
+                )
+                update_video_job(job_id, pipeline_steps=pipeline_steps)
+                current_input_path = grain_output_path
+
+            if source_speed_enabled:
+                speed_output_path = job_temp_dir / "filters" / clip_label / "speed.mp4"
+                update_video_job(
+                    job_id,
+                    message=f"Меняю скорость клипа {clip_index} из {len(clip_ranges)}.",
+                )
+                speed_result = apply_speed_variation_filter(
+                    input_path=current_input_path,
+                    output_path=speed_output_path,
+                    ffmpeg_bin_path=FFMPEG_BIN_PATH,
+                    strength_percent=speed_variation_strength_percent,
+                    job_id=job_id,
+                    cancel_checker=cancel_checker,
+                )
+                pipeline_steps.append(
+                    {
+                        "step": "speed_variation_filter",
+                        "clip_index": clip_index,
+                        "result": speed_result,
+                    }
+                )
+                update_video_job(job_id, pipeline_steps=pipeline_steps)
+                current_input_path = speed_output_path
 
             final_output_path = final_videos_dir / f"final_{clip_label}.mp4"
             layout_output_path = (
                 job_temp_dir / "formatted" / f"formatted_{clip_label}.mp4"
-                if subtitles_enabled or final_effects_enabled
+                if subtitles_enabled or watermark_enabled
                 else final_output_path
             )
 
-            if is_reaction_video_layout(upload_settings["video_layout_preset"]):
+            if video_format == VIDEO_LAYOUT_VERTICAL_REACTION_WIDE_TEXT_SPLIT:
                 if reaction_input_path is None:
                     raise RuntimeError(
                         "Reaction video is required for selected layout."
@@ -1076,19 +1106,14 @@ def run_video_pipeline_job(
                 clip_duration_seconds = (
                     float(clip_range["end_seconds"])
                     - float(clip_range["start_seconds"])
-                    if clip_range is not None
-                    and not (
-                        source_effects_settings.speed_variation_enabled
-                        and source_effects_settings.speed_variation_strength_percent > 0
-                    )
+                    if clip_range is not None and not source_speed_enabled
                     else None
                 )
-                format_result = apply_reaction_video_layout(
+                format_result = apply_reaction_text_format(
                     input_path=current_input_path,
                     reaction_input_path=reaction_input_path,
                     output_path=layout_output_path,
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
-                    video_layout_preset=upload_settings["video_layout_preset"],
                     duration_seconds=clip_duration_seconds,
                     target_width=1080,
                     target_height=1920,
@@ -1099,10 +1124,9 @@ def run_video_pipeline_job(
                     work_dir=job_temp_dir / "headlines",
                 )
             else:
-                format_result = apply_video_layout(
+                format_result = apply_blur_background_format(
                     input_path=current_input_path,
                     output_path=layout_output_path,
-                    video_layout_preset=upload_settings["video_layout_preset"],
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
                     target_width=1080,
                     target_height=1920,
@@ -1111,7 +1135,7 @@ def run_video_pipeline_job(
                 )
             pipeline_steps.append(
                 {
-                    "step": "video_layout",
+                    "step": "format",
                     "clip_index": clip_index,
                     "result": format_result,
                 }
@@ -1123,7 +1147,7 @@ def run_video_pipeline_job(
             if subtitles_enabled:
                 subtitle_output_path = (
                     job_temp_dir / "subtitled" / f"subtitled_{clip_label}.mp4"
-                    if final_effects_enabled
+                    if watermark_enabled
                     else final_output_path
                 )
                 clip_words_json_path = words_json_path
@@ -1194,8 +1218,8 @@ def run_video_pipeline_job(
                 update_video_job(job_id, pipeline_steps=pipeline_steps)
                 effects_input_path = subtitle_output_path
 
-            if final_effects_enabled:
-                if upload_settings["watermark_enabled"] and watermark_input_path is None:
+            if watermark_enabled:
+                if watermark_input_path is None:
                     raise RuntimeError(
                         "Watermark image is required when watermark is enabled."
                     )
@@ -1204,19 +1228,23 @@ def run_video_pipeline_job(
                     job_id,
                     message=f"Накладываю вотермарку на клип {clip_index} из {len(clip_ranges)}.",
                 )
-                effects_result = apply_video_effects(
+                effects_result = apply_watermark_filter(
                     input_path=effects_input_path,
                     output_path=final_output_path,
                     ffmpeg_bin_path=FFMPEG_BIN_PATH,
-                    settings=final_effects_settings,
                     watermark_image_path=watermark_input_path,
-                    work_dir=job_temp_dir / "effects" / clip_label,
+                    size_percent=upload_settings["watermark_size_percent"],
+                    position=upload_settings["watermark_position"],
+                    opacity_percent=upload_settings["watermark_opacity_percent"],
+                    remove_background_enabled=watermark_remove_background_enabled,
+                    background_color=upload_settings["watermark_background_color"],
+                    background_similarity_percent=watermark_background_similarity_percent,
                     job_id=job_id,
                     cancel_checker=cancel_checker,
                 )
                 pipeline_steps.append(
                     {
-                        "step": "watermark_overlay",
+                        "step": "watermark_filter",
                         "clip_index": clip_index,
                         "result": effects_result,
                     }

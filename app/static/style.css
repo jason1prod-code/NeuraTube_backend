@@ -410,6 +410,8 @@ textarea:disabled {
 .processing-status p {
     margin: 6px 0 0;
     color: var(--muted);
+    line-height: 1.45;
+    white-space: pre-line;
 }
 
 .spinner {

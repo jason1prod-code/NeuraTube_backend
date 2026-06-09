@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.core.paths import BACKEND_DIR
@@ -26,7 +27,12 @@ def admin_index(request: Request):
 
 
 @router.get("/upload")
-def upload_page(request: Request):
+def upload_page():
+    return RedirectResponse(url="/admin/clips", status_code=307)
+
+
+@router.get("/clips")
+def clips_page(request: Request):
     chat_models = list_available_chat_models()
     upload_profiles_state = load_upload_profiles_state()
     upload_settings = get_selected_profile(upload_profiles_state)["settings"]
@@ -35,7 +41,7 @@ def upload_page(request: Request):
         request=request,
         name="upload.html",
         context={
-            "page_title": "Create shorts",
+            "page_title": "Clips",
             "chat_models": chat_models,
             "has_chat_models": len(chat_models) > 0,
             "upload_profiles": upload_profiles_state["profiles"],

@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-header">
     <div>
-        <p class="eyebrow">Локальная сборка shorts</p>
-        <h1>Создание shorts / клипа</h1>
+        <p class="eyebrow">Локальная сборка clips</p>
+        <h1>Clips</h1>
     </div>
 </div>
 
@@ -147,15 +147,10 @@
             </div>
 
             <div class="form-group">
-                <label for="video_layout_preset">Макет кадра</label>
+                <label for="video_layout_preset">Формат</label>
                 <select id="video_layout_preset" name="video_layout_preset" required>
-                    <option value="vertical_crop_center" {% if upload_settings.video_layout_preset == "vertical_crop_center" %}selected{% endif %}>Shorts 9:16 — центр кадра</option>
                     <option value="vertical_blur_background" {% if upload_settings.video_layout_preset == "vertical_blur_background" %}selected{% endif %}>Shorts 9:16 — размытый фон</option>
-                    <option value="vertical_reaction_split" {% if upload_settings.video_layout_preset == "vertical_reaction_split" %}selected{% endif %}>Shorts 9:16 — реакция</option>
-                    <option value="vertical_reaction_wide_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_split" %}selected{% endif %}>Shorts 9:16 — реакция, широкое видео</option>
                     <option value="vertical_reaction_wide_text_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_text_split" %}selected{% endif %}>Shorts 9:16 — реакция, текст сверху</option>
-                    <option value="vertical_reaction_wide_text_main_split" {% if upload_settings.video_layout_preset == "vertical_reaction_wide_text_main_split" %}selected{% endif %}>Shorts 9:16 — реакция, текст сверху, видео больше</option>
-                    <option value="original_aspect" {% if upload_settings.video_layout_preset == "original_aspect" %}selected{% endif %}>Оригинальный формат</option>
                 </select>
             </div>
 
@@ -398,8 +393,7 @@
             <div class="result-action-row">
                 <span class="result-action-label">Видео</span>
                 <div class="actions">
-                    <button id="start_button" type="submit">Собрать видео</button>
-                    <button id="cancel_pipeline_button" type="button" class="danger-secondary-button is-hidden">Остановить</button>
+                    <button id="start_button" type="submit" class="secondary-button">Собрать видео</button>
                     <a id="download_button" class="download-button is-disabled" href="#" aria-disabled="true">
                         Скачать ZIP
                     </a>
@@ -410,7 +404,6 @@
                 <span class="result-action-label">Транскрипция</span>
                 <div class="actions">
                     <button id="transcribe_button" type="button" class="secondary-button">Получить</button>
-                    <button id="cancel_transcript_button" type="button" class="danger-secondary-button is-hidden">Остановить</button>
                     <a id="transcript_download_button" class="download-button is-disabled" href="#" aria-disabled="true">
                         Скачать ZIP
                     </a>
@@ -510,9 +503,7 @@
         document.getElementById("frame_headline_outline_width_group")
     ];
     const startButton = document.getElementById("start_button");
-    const cancelPipelineButton = document.getElementById("cancel_pipeline_button");
     const transcribeButton = document.getElementById("transcribe_button");
-    const cancelTranscriptButton = document.getElementById("cancel_transcript_button");
     const downloadButton = document.getElementById("download_button");
     const transcriptDownloadButton = document.getElementById("transcript_download_button");
 
@@ -531,6 +522,8 @@
         transcript: "neuratube_active_transcript_job_id"
     };
     const pendingSubmissions = new Set();
+    let isApplyingSettings = false;
+    let autosaveTimer = null;
 
     function getActiveJobStorageKey(kind) {
         return activeJobStorageKeys[kind] || null;
@@ -700,6 +693,7 @@
             }
 
             syncModeFields();
+            scheduleSettingsAutosave();
         });
 
         row.appendChild(startGroup);
@@ -724,6 +718,7 @@
     function addTrimRange() {
         trimRangesContainer.appendChild(createTrimRangeRow({}));
         syncModeFields();
+        scheduleSettingsAutosave();
     }
 
     function collectTrimRangesFromForm() {
@@ -792,6 +787,7 @@
             return;
         }
 
+        isApplyingSettings = true;
         setFieldValue("processing_mode", settings.processing_mode);
         setFieldValue("llm_model_name", settings.llm_model_name);
         setFieldValue("llm_system_prompt", settings.llm_system_prompt);
@@ -832,6 +828,7 @@
         syncMontageEffectFields();
         syncVideoLayoutFields();
         syncSubtitleFields();
+        isApplyingSettings = false;
     }
 
     function syncModeFields() {
@@ -842,6 +839,7 @@
         llmModelSelect.disabled = !isLlm || !hasChatModels;
         llmModelSelect.required = isLlm && hasChatModels;
         llmModelGroup.classList.toggle("is-disabled", !isLlm);
+        llmModelGroup.classList.toggle("is-hidden", !isLlm);
         llmSystemPromptInput.disabled = !isLlm;
         llmSystemPromptInput.required = isLlm;
         llmClipDurationMinInput.disabled = !isLlm;
@@ -854,15 +852,21 @@
         llmClipDurationMinGroup.classList.toggle("is-disabled", !isLlm);
         llmClipDurationMaxGroup.classList.toggle("is-disabled", !isLlm);
         llmClipCountGroup.classList.toggle("is-disabled", !isLlm);
+        llmSystemPromptGroup.classList.toggle("is-hidden", !isLlm);
+        llmClipDurationMinGroup.classList.toggle("is-hidden", !isLlm);
+        llmClipDurationMaxGroup.classList.toggle("is-hidden", !isLlm);
+        llmClipCountGroup.classList.toggle("is-hidden", !isLlm);
 
         trimModeSelect.disabled = !isManual;
         trimGroup.classList.toggle("is-disabled", !isManual);
+        trimGroup.classList.toggle("is-hidden", !isManual);
 
         if (!isManual) {
             trimModeSelect.value = "no_trim";
         }
 
         trimRangesBlock.classList.toggle("is-disabled", !isManualTrim);
+        trimRangesBlock.classList.toggle("is-hidden", !isManualTrim);
         addTrimRangeButton.disabled = !isManualTrim;
 
         trimRangesContainer.querySelectorAll("input").forEach(function (field) {
@@ -876,20 +880,13 @@
     }
 
     function syncVideoLayoutFields() {
-        const reactionLayoutEnabled = [
-            "vertical_reaction_split",
-            "vertical_reaction_wide_split",
-            "vertical_reaction_wide_text_split",
-            "vertical_reaction_wide_text_main_split"
-        ].includes(videoLayoutSelect.value);
-        const headlineEnabled = [
-            "vertical_reaction_wide_text_split",
-            "vertical_reaction_wide_text_main_split"
-        ].includes(videoLayoutSelect.value);
+        const reactionLayoutEnabled = videoLayoutSelect.value === "vertical_reaction_wide_text_split";
+        const headlineEnabled = reactionLayoutEnabled;
 
         reactionVideoInput.disabled = !reactionLayoutEnabled;
         reactionVideoInput.required = reactionLayoutEnabled;
         reactionVideoGroup.classList.toggle("is-disabled", !reactionLayoutEnabled);
+        reactionVideoGroup.classList.toggle("is-hidden", !reactionLayoutEnabled);
 
         frameHeadlineTextInput.disabled = !headlineEnabled;
         frameHeadlineTextInput.required = headlineEnabled;
@@ -901,30 +898,38 @@
         });
         frameHeadlineGroups.forEach(function (group) {
             group.classList.toggle("is-disabled", !headlineEnabled);
+            group.classList.toggle("is-hidden", !headlineEnabled);
         });
         document.getElementById("frame_headline_outline_color_group").classList.toggle("is-disabled", !headlineEnabled);
         document.getElementById("frame_headline_outline_width_group").classList.toggle("is-disabled", !headlineEnabled);
     }
 
     function syncMontageEffectFields() {
+        const watermarkSelected = watermarkImageInput.files.length > 0;
+
         grainStrengthInput.disabled = false;
         speedVariationStrengthInput.disabled = false;
         watermarkImageInput.disabled = false;
         watermarkImageInput.required = false;
-        watermarkSizeInput.disabled = false;
-        watermarkPositionSelect.disabled = false;
-        watermarkOpacityInput.disabled = false;
-        watermarkBackgroundColorInput.disabled = false;
-        watermarkBackgroundSimilarityInput.disabled = false;
+        watermarkSizeInput.disabled = !watermarkSelected;
+        watermarkPositionSelect.disabled = !watermarkSelected;
+        watermarkOpacityInput.disabled = !watermarkSelected;
+        watermarkBackgroundColorInput.disabled = !watermarkSelected;
+        watermarkBackgroundSimilarityInput.disabled = !watermarkSelected;
 
         grainStrengthGroup.classList.remove("is-disabled");
         speedVariationStrengthGroup.classList.remove("is-disabled");
         watermarkImageGroup.classList.remove("is-disabled");
-        watermarkSizeGroup.classList.remove("is-disabled");
-        watermarkPositionGroup.classList.remove("is-disabled");
-        watermarkOpacityGroup.classList.remove("is-disabled");
-        watermarkBackgroundColorGroup.classList.remove("is-disabled");
-        watermarkBackgroundSimilarityGroup.classList.remove("is-disabled");
+        watermarkSizeGroup.classList.toggle("is-disabled", !watermarkSelected);
+        watermarkPositionGroup.classList.toggle("is-disabled", !watermarkSelected);
+        watermarkOpacityGroup.classList.toggle("is-disabled", !watermarkSelected);
+        watermarkBackgroundColorGroup.classList.toggle("is-disabled", !watermarkSelected);
+        watermarkBackgroundSimilarityGroup.classList.toggle("is-disabled", !watermarkSelected);
+        watermarkSizeGroup.classList.toggle("is-hidden", !watermarkSelected);
+        watermarkPositionGroup.classList.toggle("is-hidden", !watermarkSelected);
+        watermarkOpacityGroup.classList.toggle("is-hidden", !watermarkSelected);
+        watermarkBackgroundColorGroup.classList.toggle("is-hidden", !watermarkSelected);
+        watermarkBackgroundSimilarityGroup.classList.toggle("is-hidden", !watermarkSelected);
     }
 
     function animationUsesJump() {
@@ -936,6 +941,7 @@
         const jumpEnabled = animationUsesJump();
 
         subtitleSettings.classList.toggle("is-disabled", !subtitlesEnabled);
+        subtitleSettings.classList.toggle("is-hidden", !subtitlesEnabled);
 
         subtitleFields.forEach(function (field) {
             field.disabled = !subtitlesEnabled;
@@ -955,6 +961,7 @@
         subtitleOutlineColorGroup.classList.toggle("is-disabled", !subtitlesEnabled);
         subtitleOutlineWidthGroup.classList.toggle("is-disabled", !subtitlesEnabled);
         subtitleJumpScaleGroup.classList.toggle("is-disabled", !subtitlesEnabled || !jumpEnabled);
+        subtitleJumpScaleGroup.classList.toggle("is-hidden", !subtitlesEnabled || !jumpEnabled);
     }
 
     function resetResultMessage() {
@@ -975,33 +982,130 @@
         link.removeAttribute("aria-disabled");
     }
 
+    const pipelineStepLabels = {
+        source_audio_extraction: "извлечение аудио из исходника",
+        source_transcription: "распознавание исходника",
+        llm_clip_planning: "LLM выбирает тайминги",
+        manual_trim: "обрезка по таймингам",
+        mirror_filter: "отзеркаливание",
+        grain_filter: "зернистость",
+        speed_variation_filter: "изменение скорости",
+        format: "формат кадра",
+        clip_audio_extraction: "извлечение аудио клипа",
+        clip_transcription: "распознавание клипа",
+        subtitle_render: "наложение субтитров",
+        watermark_filter: "вотермарка",
+        source_video_effects: "фильтры исходника",
+        video_layout: "формат кадра",
+        watermark_overlay: "вотермарка"
+    };
+
+    function formatBytes(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) {
+            return "0 МБ";
+        }
+
+        const units = ["Б", "КБ", "МБ", "ГБ"];
+        let value = bytes;
+        let unitIndex = 0;
+
+        while (value >= 1024 && unitIndex < units.length - 1) {
+            value /= 1024;
+            unitIndex += 1;
+        }
+
+        return `${value.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
+    }
+
+    function formatUploadProgress(event) {
+        if (!event.lengthComputable) {
+            return "Загружаю файлы на backend...\nРазмер запроса пока неизвестен браузеру.";
+        }
+
+        const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
+
+        return `Загружаю файлы на backend: ${percent}%\n${formatBytes(event.loaded)} из ${formatBytes(event.total)}`;
+    }
+
+    function formatElapsedSeconds(startedAt) {
+        if (!startedAt) {
+            return null;
+        }
+
+        const startedMs = Date.parse(startedAt);
+
+        if (!Number.isFinite(startedMs)) {
+            return null;
+        }
+
+        const seconds = Math.max(0, Math.round((Date.now() - startedMs) / 1000));
+
+        if (seconds < 60) {
+            return `${seconds} сек.`;
+        }
+
+        const minutes = Math.floor(seconds / 60);
+        const restSeconds = seconds % 60;
+
+        return `${minutes} мин. ${restSeconds} сек.`;
+    }
+
+    function formatJobStep(step) {
+        if (!step || typeof step !== "object") {
+            return "шаг пока не определён";
+        }
+
+        const label = pipelineStepLabels[step.step] || step.step || "шаг";
+        const clip = step.clip_index ? `, клип ${step.clip_index}` : "";
+
+        return `${label}${clip}`;
+    }
+
+    function buildJobProgressMessage(job, kind) {
+        const lines = [];
+
+        if (job.message) {
+            lines.push(job.message);
+        } else {
+            lines.push(kind === "pipeline" ? "Backend обрабатывает видео." : "Backend делает транскрипцию.");
+        }
+
+        const elapsed = formatElapsedSeconds(job.started_at || job.created_at);
+
+        if (elapsed) {
+            lines.push(`Прошло: ${elapsed}`);
+        }
+
+        const steps = Array.isArray(job.pipeline_steps) ? job.pipeline_steps : [];
+
+        if (steps.length) {
+            lines.push(`Готово шагов: ${steps.length}. Последний: ${formatJobStep(steps[steps.length - 1])}.`);
+        } else if (job.status === "pending") {
+            lines.push("Задача создана, worker скоро начнёт первый шаг.");
+        } else if (job.status === "running") {
+            lines.push("Worker запущен, первый шаг скоро появится в списке.");
+        }
+
+        return lines.join("\n");
+    }
+
     function setKindIdle(kind) {
         if (kind === "pipeline") {
             startButton.disabled = false;
             startButton.textContent = "Собрать видео";
-            cancelPipelineButton.classList.add("is-hidden");
-            cancelPipelineButton.disabled = false;
-            cancelPipelineButton.textContent = "Остановить";
         } else {
             transcribeButton.disabled = false;
             transcribeButton.textContent = "Получить";
-            cancelTranscriptButton.classList.add("is-hidden");
-            cancelTranscriptButton.disabled = false;
-            cancelTranscriptButton.textContent = "Остановить";
         }
     }
 
     function setBusyState(kind, message) {
         if (kind === "pipeline") {
             startButton.disabled = true;
-            cancelPipelineButton.classList.remove("is-hidden");
-            cancelPipelineButton.disabled = false;
             startButton.textContent = "Собираю...";
             disableDownload(downloadButton);
         } else {
             transcribeButton.disabled = true;
-            cancelTranscriptButton.classList.remove("is-hidden");
-            cancelTranscriptButton.disabled = false;
             transcribeButton.textContent = "Распознаю...";
             disableDownload(transcriptDownloadButton);
         }
@@ -1016,12 +1120,6 @@
     function setIdleButtons() {
         setKindIdle("pipeline");
         setKindIdle("transcript");
-        return;
-
-        startButton.disabled = false;
-        startButton.textContent = "Начать обработку";
-        transcribeButton.disabled = false;
-        transcribeButton.textContent = "Транскрипция";
     }
 
     function setPipelineSuccess(job) {
@@ -1095,6 +1193,47 @@
         }
     }
 
+    function parseJsonText(text) {
+        try {
+            return JSON.parse(text);
+        } catch {
+            return null;
+        }
+    }
+
+    function postFormDataWithUploadProgress(url, formData, onUploadProgress) {
+        return new Promise(function (resolve, reject) {
+            const request = new XMLHttpRequest();
+
+            request.open("POST", url);
+            request.responseType = "text";
+
+            request.upload.addEventListener("progress", function (event) {
+                if (typeof onUploadProgress === "function") {
+                    onUploadProgress(event);
+                }
+            });
+
+            request.addEventListener("load", function () {
+                resolve({
+                    ok: request.status >= 200 && request.status < 300,
+                    status: request.status,
+                    result: parseJsonText(request.responseText)
+                });
+            });
+
+            request.addEventListener("error", function () {
+                reject(new Error("Не удалось отправить файлы на backend."));
+            });
+
+            request.addEventListener("abort", function () {
+                reject(new Error("Отправка файлов прервана."));
+            });
+
+            request.send(formData);
+        });
+    }
+
     function stopPolling(jobId) {
         if (!pollTimers.has(jobId)) {
             return;
@@ -1121,7 +1260,7 @@
 
                 if (job.status === "pending" || job.status === "running" || job.status === "canceling") {
                     storeActiveJobId(kind, job.id);
-                    setBusyState(kind, job.message);
+                    setBusyState(kind, buildJobProgressMessage(job, kind));
                     pollTimers.set(jobId, window.setTimeout(tick, 2500));
                     return;
                 }
@@ -1192,47 +1331,6 @@
         await resumeLatestJob(kind);
     }
 
-    async function cancelActiveJob(kind) {
-        const jobId = activeJobIds[kind] || getStoredActiveJobId(kind);
-
-        if (!jobId) {
-            return;
-        }
-
-        if (kind === "pipeline") {
-            cancelPipelineButton.disabled = true;
-            cancelPipelineButton.textContent = "Останавливаю...";
-        } else {
-            cancelTranscriptButton.disabled = true;
-            cancelTranscriptButton.textContent = "Останавливаю...";
-        }
-
-        setBusyState(kind, "Останавливаю задачу...");
-
-        if (kind === "pipeline") {
-            cancelPipelineButton.disabled = true;
-            cancelPipelineButton.textContent = "Останавливаю...";
-        } else {
-            cancelTranscriptButton.disabled = true;
-            cancelTranscriptButton.textContent = "Останавливаю...";
-        }
-
-        try {
-            const response = await fetch(`/api/videos/jobs/${jobId}/cancel`, {
-                method: "POST"
-            });
-            const result = await readJsonResponse(response);
-
-            if (!response.ok) {
-                throw new Error(result && result.detail ? result.detail : "Не удалось остановить задачу.");
-            }
-
-            await pollJob(jobId, kind);
-        } catch (error) {
-            setErrorState(error.message || "Не удалось остановить задачу.", kind);
-        }
-    }
-
     async function postProfileSelection(profileId) {
         await fetch("/api/videos/settings/profiles/select", {
             method: "POST",
@@ -1245,7 +1343,7 @@
         });
     }
 
-    async function saveSelectedProfileSettings() {
+    async function saveSelectedProfileSettings(options = {}) {
         const profile = getSelectedProfile();
 
         if (!profile) {
@@ -1265,6 +1363,10 @@
         const result = await readJsonResponse(response);
 
         if (!response.ok) {
+            if (options.silent) {
+                return;
+            }
+
             throw new Error(result && result.detail ? result.detail : "Не удалось сохранить профиль.");
         }
 
@@ -1272,6 +1374,45 @@
         selectedProfileId = result.profiles_state.selected_profile_id;
         renderProfiles();
     }
+
+    function scheduleSettingsAutosave() {
+        if (isApplyingSettings) {
+            return;
+        }
+
+        window.clearTimeout(autosaveTimer);
+        autosaveTimer = window.setTimeout(async function () {
+            try {
+                await saveSelectedProfileSettings({ silent: true });
+            } catch {
+            }
+        }, 600);
+    }
+
+    function shouldAutosaveField(field) {
+        return (
+            field
+            && typeof field.matches === "function"
+            && field.matches("input, select, textarea")
+            && field.type !== "file"
+        );
+    }
+
+    form.addEventListener("input", function (event) {
+        if (shouldAutosaveField(event.target)) {
+            scheduleSettingsAutosave();
+        }
+    });
+
+    form.addEventListener("change", function (event) {
+        if (event.target === watermarkImageInput) {
+            syncMontageEffectFields();
+        }
+
+        if (shouldAutosaveField(event.target)) {
+            scheduleSettingsAutosave();
+        }
+    });
 
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
@@ -1285,18 +1426,19 @@
             return;
         }
 
-        setBusyState("pipeline", "Обработка поставится в очередь.");
+        setBusyState("pipeline", "Сохраняю профиль перед запуском.");
 
         setSubmissionPending("pipeline", true);
 
         try {
             await saveSelectedProfileSettings();
 
-            const response = await fetch(form.action, {
-                method: "POST",
-                body: buildFormDataIncludingDisabledFields()
+            setBusyState("pipeline", "Готовлю файлы к отправке на backend.");
+
+            const response = await postFormDataWithUploadProgress(form.action, buildFormDataIncludingDisabledFields(), function (event) {
+                setBusyState("pipeline", formatUploadProgress(event));
             });
-            const result = await readJsonResponse(response);
+            const result = response.result;
 
             if (!response.ok) {
                 throw new Error(result && result.detail ? result.detail : "Ошибка обработки видео.");
@@ -1304,6 +1446,7 @@
 
             if (result && result.job_id) {
                 storeActiveJobId("pipeline", result.job_id);
+                setBusyState("pipeline", "Файлы приняты backend.\nЗапускаю worker и жду первый шаг.");
                 await pollJob(result.job_id, "pipeline");
             }
         } catch (error) {
@@ -1318,7 +1461,7 @@
             return;
         }
 
-        setBusyState("transcript", "Транскрипция поставится в очередь.");
+        setBusyState("transcript", "Готовлю видео к отправке на backend.");
 
         setSubmissionPending("transcript", true);
 
@@ -1326,11 +1469,10 @@
             const formData = new FormData();
             formData.append("source_video_file", sourceVideoInput.files[0]);
 
-            const response = await fetch("/api/videos/transcribe", {
-                method: "POST",
-                body: formData
+            const response = await postFormDataWithUploadProgress("/api/videos/transcribe", formData, function (event) {
+                setBusyState("transcript", formatUploadProgress(event));
             });
-            const result = await readJsonResponse(response);
+            const result = response.result;
 
             if (!response.ok) {
                 throw new Error(result && result.detail ? result.detail : "Ошибка транскрипции.");
@@ -1338,6 +1480,7 @@
 
             if (result && result.job_id) {
                 storeActiveJobId("transcript", result.job_id);
+                setBusyState("transcript", "Видео принято backend.\nЗапускаю распознавание и жду первый шаг.");
                 await pollJob(result.job_id, "transcript");
             }
         } catch (error) {
@@ -1434,12 +1577,6 @@
     });
 
     addTrimRangeButton.addEventListener("click", addTrimRange);
-    cancelPipelineButton.addEventListener("click", function () {
-        cancelActiveJob("pipeline");
-    });
-    cancelTranscriptButton.addEventListener("click", function () {
-        cancelActiveJob("transcript");
-    });
     modeSelect.addEventListener("change", syncModeFields);
     trimModeSelect.addEventListener("change", syncModeFields);
     videoLayoutSelect.addEventListener("change", syncVideoLayoutFields);
